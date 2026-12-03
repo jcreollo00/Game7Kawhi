@@ -9,7 +9,7 @@ namespace Game7
     public class InfoPanel : MonoBehaviour
     {
         public float distance = 1.5f;
-        public float below = 0.35f;
+        public float below = 0.65f;
         public bool showHelp = true;
 
         public static InfoPanel I;
@@ -18,7 +18,7 @@ namespace Game7
         TextMesh header, body;
         string message = "";
         float messageUntil;
-        bool placed, following;
+        bool placed, following, autoHidHelp;
         readonly StringBuilder sb = new StringBuilder();
 
         void Awake() { I = this; }
@@ -53,6 +53,7 @@ namespace Game7
 
             Game7Director d = Game7Director.I;
             if (d != null && !d.Waiting && messageUntil > Time.unscaledTime + 100f) message = "";
+            if (d != null && !d.Waiting && !autoHidHelp) { showHelp = false; autoHidHelp = true; }
 
             Follow();
             UpdateText(d);

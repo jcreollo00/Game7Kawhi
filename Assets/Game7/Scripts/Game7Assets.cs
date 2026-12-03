@@ -23,7 +23,7 @@ namespace Game7
         {
             get
             {
-                if (inst == null) inst = FindFirstObjectByType<Game7Assets>();
+                if (inst == null) inst = FindAnyObjectByType<Game7Assets>();
                 return inst;
             }
         }

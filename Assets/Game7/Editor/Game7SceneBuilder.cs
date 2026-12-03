@@ -52,7 +52,7 @@ namespace Game7.EditorTools
                 return;
             }
             AddRig();
-            if (!UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None).Any(l => l.type == LightType.Directional)) AddLight();
+            if (!UnityEngine.Object.FindObjectsByType<Light>().Any(l => l.type == LightType.Directional)) AddLight();
             AddGame7();
             EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
         }
@@ -78,7 +78,7 @@ namespace Game7.EditorTools
 
         static bool SceneHasRig()
         {
-            return UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+            return UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include)
                 .Any(m => m != null && m.GetType().Name == "XROrigin");
         }
 
@@ -108,7 +108,7 @@ namespace Game7.EditorTools
             EnsureType("AR Session", "UnityEngine.XR.ARFoundation.ARSession, Unity.XR.ARFoundation");
             EnsureType("XR Interaction Manager", "UnityEngine.XR.Interaction.Toolkit.XRInteractionManager, Unity.XR.Interaction.Toolkit");
             if (Camera.main != null && Camera.main.GetComponent<AudioListener>() == null &&
-                UnityEngine.Object.FindFirstObjectByType<AudioListener>() == null)
+                UnityEngine.Object.FindAnyObjectByType<AudioListener>() == null)
                 Camera.main.gameObject.AddComponent<AudioListener>();
             return note;
         }
@@ -117,7 +117,7 @@ namespace Game7.EditorTools
         {
             Type t = Type.GetType(typeName);
             if (t == null) return;
-            if (UnityEngine.Object.FindFirstObjectByType(t, FindObjectsInactive.Include) != null) return;
+            if (UnityEngine.Object.FindAnyObjectByType(t, FindObjectsInactive.Include) != null) return;
             new GameObject(goName, t);
         }
 

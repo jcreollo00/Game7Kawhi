@@ -56,7 +56,7 @@ namespace Game7
         void Start()
         {
             d = Game7Director.I;
-            Game7Cast cast = FindFirstObjectByType<Game7Cast>();
+            Game7Cast cast = FindAnyObjectByType<Game7Cast>();
             if (cast != null) { shooter = cast.shooter; inbounder = cast.inbounder; }
             MakeVisuals();
             if (d != null && shooter != null && inbounder != null) Build();

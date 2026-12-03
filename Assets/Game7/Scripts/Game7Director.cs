@@ -45,7 +45,7 @@ namespace Game7
         {
             I = this;
             T = PrevT = introStart;
-            if (Ball == null) Ball = FindFirstObjectByType<BallController>();
+            if (Ball == null) Ball = FindAnyObjectByType<BallController>();
         }
 
         void Update()

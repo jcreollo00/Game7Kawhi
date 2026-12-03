@@ -83,7 +83,7 @@ namespace Game7
 
         void FindRig()
         {
-            foreach (MonoBehaviour mb in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+            foreach (MonoBehaviour mb in FindObjectsByType<MonoBehaviour>())
             {
                 if (mb == null || mb.GetType().Name != "XROrigin") continue;
                 rig = mb.transform;
@@ -98,7 +98,7 @@ namespace Game7
             if (cam == null)
             {
                 Camera c = Camera.main;
-                if (c == null) c = FindFirstObjectByType<Camera>();
+                if (c == null) c = FindAnyObjectByType<Camera>();
                 if (c != null) cam = c.transform;
             }
             if (rig == null && cam != null)
@@ -116,7 +116,7 @@ namespace Game7
 
         static bool SceneHasMoveProvider()
         {
-            foreach (MonoBehaviour mb in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+            foreach (MonoBehaviour mb in FindObjectsByType<MonoBehaviour>())
             {
                 if (mb == null || !mb.isActiveAndEnabled) continue;
                 string n = mb.GetType().Name;
