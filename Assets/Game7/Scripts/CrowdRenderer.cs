@@ -5,17 +5,30 @@ using UnityEngine.Rendering;
 namespace Game7
 {
     /// <summary>
-    /// Thousands of low-poly fans drawn with GPU instancing (cheap enough for Quest 3).
+    /// The crowd. Thousands of fans drawn with GPU instancing (cheap enough for Quest 3).
     /// They sway, rise as Kawhi drives, freeze during the bounces, and jump when it drops.
+    ///
+    /// For teammates:
+    ///  - Fan Mesh / Fan Materials: replace the blocky fan with any static mesh (instanced, cheap).
+    ///  - Fan Prefabs: real animated fans (e.g. Mixamo characters with a cheering Animator) are
+    ///    spawned in the seats closest to the court, up to Max Prefab Fans. Everyone else stays instanced.
+    ///  - Premade stadium: add CrowdSection components on its seating sections and untick Use Arena Rows.
     /// </summary>
     public class CrowdRenderer : MonoBehaviour
     {
+        [Header("Placement")]
+        public bool useArenaRows = true;
         public float spacing = 0.62f;
         [Range(0f, 1f)] public float fill = 0.9f;
         public int seed = 7;
         public Transform[] keepClear;
         public float keepClearRadius = 1.1f;
 
+        [Header("Look of the instanced fans")]
+        [Tooltip("Optional static mesh to use instead of the blocky fan (about 1.7 m tall, feet at 0, facing +Z).")]
+        public Mesh fanMesh;
+        [Tooltip("One material per submesh of Fan Mesh. Leave empty to use the shirt/skin colors below.")]
+        public Material[] fanMaterials;
         public Color[] shirtColors =
         {
             new Color(0.78f, 0.07f, 0.12f), new Color(0.78f, 0.07f, 0.12f), new Color(0.08f, 0.08f, 0.09f),
@@ -26,34 +39,50 @@ namespace Game7
             new Color(0.86f, 0.70f, 0.58f), new Color(0.62f, 0.45f, 0.33f), new Color(0.40f, 0.27f, 0.19f)
         };
 
+        [Header("Animated fans (optional)")]
+        public GameObject[] fanPrefabs;
+        public int maxPrefabFans = 250;
+
         class Group
         {
-            public Material body, head;
-            public readonly List<Matrix4x4> mats = new List<Matrix4x4>();
+            public Material[] mats;
+            public readonly List<Matrix4x4> list = new List<Matrix4x4>();
             public readonly List<float> phase = new List<float>();
             public readonly List<float> amp = new List<float>();
             public Matrix4x4[][] baseChunks, drawChunks;
             public float[][] phaseChunks, ampChunks;
         }
 
+        struct Seat { public Vector3 pos, fwd; public float heightScale, courtDist; }
+
         Mesh person;
         Group[] groups;
         System.Random rng;
         Vector3[] clearPts;
         public int Count { get; private set; }
+        public int PrefabCount { get; private set; }
 
         void Start()
         {
-            person = MakePerson();
             rng = new System.Random(seed);
-            groups = new Group[shirtColors.Length * skinTones.Length];
-            for (int s = 0; s < shirtColors.Length; s++)
-                for (int k = 0; k < skinTones.Length; k++)
-                    groups[s * skinTones.Length + k] = new Group
+            person = fanMesh != null ? fanMesh : MakePerson();
+
+            if (fanMesh != null && fanMaterials != null && fanMaterials.Length > 0)
+            {
+                foreach (Material m in fanMaterials) if (m != null) m.enableInstancing = true;
+                groups = new[] { new Group { mats = fanMaterials } };
+            }
+            else
+            {
+                groups = new Group[shirtColors.Length * skinTones.Length];
+                for (int s = 0; s < shirtColors.Length; s++)
+                    for (int k = 0; k < skinTones.Length; k++)
                     {
-                        body = Game7Assets.Lit(shirtColors[s] * 0.85f, 0.1f),
-                        head = Game7Assets.Lit(skinTones[k], 0.2f)
-                    };
+                        Material body = Game7Assets.Lit(shirtColors[s] * 0.85f, 0.1f);
+                        Material head = Game7Assets.Lit(skinTones[k], 0.2f);
+                        groups[s * skinTones.Length + k] = new Group { mats = person.subMeshCount > 1 ? new[] { body, head } : new[] { body } };
+                    }
+            }
 
             List<Vector3> clear = new List<Vector3>();
             if (keepClear != null)
@@ -61,18 +90,95 @@ namespace Game7
                     if (t != null) clear.Add(transform.InverseTransformPoint(t.position));
             clearPts = clear.ToArray();
 
-            List<ArenaBuilder.Row> rows = ArenaBuilder.Rows();
-            for (int i = 0; i < rows.Count; i++)
+            // gather seats
+            List<Seat> seats = new List<Seat>();
+            if (useArenaRows)
             {
-                if (rows[i].concourse) continue;
-                ArenaBuilder.Row r = rows[i];
-                PlaceRow(r.start + r.depth * 0.5f, r.height, 1f, false);
+                List<ArenaBuilder.Row> rows = ArenaBuilder.Rows();
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    if (rows[i].concourse) continue;
+                    ArenaBuilder.Row r = rows[i];
+                    RowSeats(r.start + r.depth * 0.5f, r.height, 1f, false, seats);
+                }
+                RowSeats(-1.4f, 0f, 0.74f, true, seats);
             }
-            PlaceRow(-1.4f, 0f, 0.74f, true);   // courtside, seated
+            List<Vector3> sp = new List<Vector3>(), sf = new List<Vector3>();
+            foreach (CrowdSection sec in FindObjectsByType<CrowdSection>())
+            {
+                sp.Clear(); sf.Clear();
+                sec.GetSeats(sp, sf);
+                for (int i = 0; i < sp.Count; i++)
+                {
+                    if (rng.NextDouble() > sec.fill) continue;
+                    Vector3 lp = transform.InverseTransformPoint(sp[i]);
+                    Vector3 lf = transform.InverseTransformDirection(sf[i]); lf.y = 0;
+                    if (Clear(lp)) seats.Add(new Seat { pos = lp, fwd = lf.normalized, heightScale = sec.heightScale, courtDist = CourtDist(lp) });
+                }
+            }
+
+            // animated prefab fans take the seats closest to the court
+            HashSet<int> taken = new HashSet<int>();
+            if (fanPrefabs != null && fanPrefabs.Length > 0 && maxPrefabFans > 0)
+            {
+                List<int> order = new List<int>();
+                for (int i = 0; i < seats.Count; i++) order.Add(i);
+                order.Sort((a, b) => seats[a].courtDist.CompareTo(seats[b].courtDist));
+                for (int n = 0; n < order.Count && PrefabCount < maxPrefabFans; n++)
+                {
+                    Seat s = seats[order[n]];
+                    GameObject prefab = fanPrefabs[rng.Next(fanPrefabs.Length)];
+                    if (prefab == null) continue;
+                    GameObject fan = Instantiate(prefab, transform);
+                    fan.transform.localPosition = s.pos;
+                    fan.transform.localRotation = Quaternion.LookRotation(s.fwd) * Quaternion.Euler(0, (float)(rng.NextDouble() * 20 - 10), 0);
+                    fan.transform.localScale *= s.heightScale;
+                    foreach (Collider c in fan.GetComponentsInChildren<Collider>()) Destroy(c);
+                    Animator an = fan.GetComponentInChildren<Animator>();
+                    if (an != null && an.runtimeAnimatorController != null)
+                    {
+                        an.Play(0, -1, (float)rng.NextDouble());
+                        an.speed = 0.85f + (float)rng.NextDouble() * 0.3f;
+                    }
+                    taken.Add(order[n]);
+                    PrefabCount++;
+                }
+            }
+
+            for (int i = 0; i < seats.Count; i++)
+            {
+                if (taken.Contains(i)) continue;
+                Seat s = seats[i];
+                Quaternion rot = Quaternion.LookRotation(s.fwd) * Quaternion.Euler(0, (float)(rng.NextDouble() * 24 - 12), 0);
+                float w = 0.9f + (float)rng.NextDouble() * 0.2f;
+                float h = (0.9f + (float)rng.NextDouble() * 0.18f) * s.heightScale;
+                Group g = groups[rng.Next(groups.Length)];
+                g.list.Add(Matrix4x4.TRS(s.pos, rot, new Vector3(w, h, w)));
+                g.phase.Add((float)(rng.NextDouble() * Mathf.PI * 2));
+                g.amp.Add(0.6f + (float)rng.NextDouble() * 0.6f);
+                Count++;
+            }
             Finish();
         }
 
-        void PlaceRow(float offset, float y, float heightScale, bool courtside)
+        static float CourtDist(Vector3 p)
+        {
+            float dx = Mathf.Max(0f, Mathf.Abs(p.x) - ArenaBuilder.HalfL);
+            float dz = Mathf.Max(0f, Mathf.Abs(p.z) - ArenaBuilder.HalfW);
+            return Mathf.Sqrt(dx * dx + dz * dz) + p.y;
+        }
+
+        bool Clear(Vector3 p)
+        {
+            foreach (Vector3 c in clearPts)
+            {
+                Vector3 dd = p - c; dd.y = 0;
+                if (dd.sqrMagnitude < keepClearRadius * keepClearRadius && Mathf.Abs(p.y - c.y) < 1.5f) return false;
+            }
+            return true;
+        }
+
+        void RowSeats(float offset, float y, float heightScale, bool courtside, List<Seat> seats)
         {
             List<Vector3> ring = ArenaBuilder.Ring(offset, y, 16);
             int n = ring.Count;
@@ -88,31 +194,16 @@ namespace Game7
                 float s = carry;
                 while (s < len)
                 {
-                    Place(a + dir * s, inward, heightScale, courtside);
+                    Vector3 p = a + dir * s;
                     s += spacing;
+                    if (rng.NextDouble() > fill) continue;
+                    if (courtside && p.z < 0 && Mathf.Abs(p.x) < 9.5f) continue;      // benches + scorer's table
+                    if (courtside && Mathf.Abs(p.z) < 2.2f) continue;                   // stanchions
+                    if (!Clear(p)) continue;
+                    seats.Add(new Seat { pos = p, fwd = inward, heightScale = heightScale, courtDist = CourtDist(p) });
                 }
                 carry = s - len;
             }
-        }
-
-        void Place(Vector3 p, Vector3 inward, float heightScale, bool courtside)
-        {
-            if (rng.NextDouble() > fill) return;
-            if (courtside && p.z < 0 && Mathf.Abs(p.x) < 9.5f) return;      // benches + scorer's table
-            if (courtside && Mathf.Abs(p.z) < 2.2f) return;                   // stanchions
-            foreach (Vector3 c in clearPts)
-            {
-                Vector3 dd = p - c; dd.y = 0;
-                if (dd.sqrMagnitude < keepClearRadius * keepClearRadius && Mathf.Abs(p.y - c.y) < 1.5f) return;
-            }
-            Quaternion rot = Quaternion.LookRotation(inward) * Quaternion.Euler(0, (float)(rng.NextDouble() * 24 - 12), 0);
-            float w = 0.9f + (float)rng.NextDouble() * 0.2f;
-            float h = (0.9f + (float)rng.NextDouble() * 0.18f) * heightScale;
-            Group g = groups[rng.Next(groups.Length)];
-            g.mats.Add(Matrix4x4.TRS(p, rot, new Vector3(w, h, w)));
-            g.phase.Add((float)(rng.NextDouble() * Mathf.PI * 2));
-            g.amp.Add(0.6f + (float)rng.NextDouble() * 0.6f);
-            Count++;
         }
 
         void Finish()
@@ -120,7 +211,7 @@ namespace Game7
             const int chunk = 1023;
             foreach (Group g in groups)
             {
-                int n = g.mats.Count;
+                int n = g.list.Count;
                 int chunks = (n + chunk - 1) / chunk;
                 g.baseChunks = new Matrix4x4[chunks][];
                 g.drawChunks = new Matrix4x4[chunks][];
@@ -129,7 +220,7 @@ namespace Game7
                 for (int c = 0; c < chunks; c++)
                 {
                     int len = Mathf.Min(chunk, n - c * chunk);
-                    g.baseChunks[c] = g.mats.GetRange(c * chunk, len).ToArray();
+                    g.baseChunks[c] = g.list.GetRange(c * chunk, len).ToArray();
                     g.drawChunks[c] = new Matrix4x4[len];
                     g.phaseChunks[c] = g.phase.GetRange(c * chunk, len).ToArray();
                     g.ampChunks[c] = g.amp.GetRange(c * chunk, len).ToArray();
@@ -140,8 +231,8 @@ namespace Game7
         static Mesh MakePerson()
         {
             MeshKit b = new MeshKit();
-            b.Box(new Vector3(0, 0.55f, 0), new Vector3(0.36f, 1.1f, 0.24f), Quaternion.identity);     // legs + hips
-            b.Box(new Vector3(0, 1.27f, 0), new Vector3(0.46f, 0.38f, 0.27f), Quaternion.identity);    // torso
+            b.Box(new Vector3(0, 0.55f, 0), new Vector3(0.36f, 1.1f, 0.24f), Quaternion.identity);
+            b.Box(new Vector3(0, 1.27f, 0), new Vector3(0.46f, 0.38f, 0.27f), Quaternion.identity);
             MeshKit h = new MeshKit();
             h.Box(new Vector3(0, 1.59f, 0.01f), new Vector3(0.2f, 0.24f, 0.22f), Quaternion.identity);
             Mesh m = new Mesh { name = "Fan" };
@@ -170,6 +261,7 @@ namespace Game7
             Matrix4x4 root = transform.localToWorldMatrix;
             bool identity = root.isIdentity;
             int layer = gameObject.layer;
+            int subs = person.subMeshCount;
 
             foreach (Group g in groups)
             {
@@ -185,8 +277,9 @@ namespace Game7
                         m.m13 += dy;
                         dr[i] = identity ? m : root * m;
                     }
-                    Graphics.DrawMeshInstanced(person, 0, g.body, dr, dr.Length, null, ShadowCastingMode.Off, false, layer);
-                    Graphics.DrawMeshInstanced(person, 1, g.head, dr, dr.Length, null, ShadowCastingMode.Off, false, layer);
+                    for (int sm = 0; sm < subs && sm < g.mats.Length; sm++)
+                        if (g.mats[sm] != null)
+                            Graphics.DrawMeshInstanced(person, sm, g.mats[sm], dr, dr.Length, null, ShadowCastingMode.Off, false, layer);
                 }
             }
         }

@@ -5,16 +5,27 @@ using UnityEngine;
 namespace Game7
 {
     /// <summary>
-    /// Scripted ball: inbound pass, four dribbles, fadeaway release, and the four rim bounces before it drops.
-    /// Fully deterministic from the Director's time, so you can freeze, slow down or restart at any moment.
+    /// The basketball, driven by real physics (see BallPhysics):
+    ///  - Gasol's inbound pass is a simulated throw (gravity, drag, spin) solved to reach Kawhi's hands
+    ///  - every dribble is a physical bounce off the floor (restitution 0.83) back up to his hand
+    ///  - the shot is a full simulation: drag, Magnus lift from backspin, and rim / backboard /
+    ///    floor collisions with friction. The release velocity and spin were solved so the ball
+    ///    touches the rim four times and drops, like the real shot. The solution is baked into
+    ///    ShotBake.asset so it plays back identically on the Quest.
+    /// Everything is sampled from the Director's time, so freezing, slow motion and restart are exact.
     /// </summary>
     public class BallController : MonoBehaviour
     {
-        [Header("Shot")]
-        public float flightTime = 1.05f;
-        [Tooltip("Height of each hop off the rim (meters). The 4th hop is the one that falls in.")]
-        public float[] hopHeights = { 0.55f, 0.32f, 0.18f, 0.05f };
+        [Header("Physics")]
+        public BallPhysics.Settings physics = new BallPhysics.Settings();
+        public BallPhysics.ShotGoal goal = new BallPhysics.ShotGoal();
+        [Tooltip("Solved shot. Re-bake with Game 7 > Bake Ball Physics after changing Kawhi's path, the release time or physics.")]
+        public ShotBake bake;
+        public int solveSeed = 5;
+
+        [Header("Dribbling")]
         public float dribblePeriod = 0.6f;
+        public float handHeight = 1.0f;
 
         [Header("Bullet-time visuals")]
         public bool showArcWhenSlow = true;
@@ -28,23 +39,17 @@ namespace Game7
 
         public Vector3 LocalPos { get; private set; }
         public float GatherTime => tGather;
+        public bool UsingBake { get; private set; }
 
-        struct Seg
-        {
-            public float t0, t1;
-            public Vector3 p0, v0;
-            public Vector3 At(float t) { float u = t - t0; return p0 + v0 * u + 0.5f * G * u * u; }
-        }
-
-        static readonly Vector3 G = new Vector3(0, -9.81f, 0);
+        struct Dribble { public float t0, t1, tHit, v0, vUp; public Vector3 a, b; }
 
         Game7Director d;
         PlayerFigure shooter, inbounder;
-        readonly List<Seg> segs = new List<Seg>();
-        Seg passSeg;
+        BallPhysics.Result pass, shot;
+        Vector3 passStart, releasePt;
+        Quaternion releaseRot = Quaternion.identity;
         float tGather;
-        Vector3 releasePt, restPoint, rollVel;
-        float restTime;
+        readonly List<Dribble> dribbles = new List<Dribble>();
         bool built;
 
         Transform ballT;
@@ -63,19 +68,15 @@ namespace Game7
             else Debug.LogWarning("Game7: ball needs a Director plus a shooter and inbounder in the Cast.");
         }
 
-        // ---------- trajectory ----------
-        static Seg FromDuration(Vector3 a, Vector3 b, float t0, float dur)
+        // ---------- helpers shared with the editor baker ----------
+        public static Vector3 ReleasePoint(PlayerSpec shooterSpec, float tRelease)
         {
-            Vector3 v = (b - a - 0.5f * G * dur * dur) / dur;
-            return new Seg { t0 = t0, t1 = t0 + dur, p0 = a, v0 = v };
+            Vector3 root = PlayerFigure.EvalRoot(shooterSpec, tRelease);
+            Vector3 to = ArenaBuilder.ShotHoop - root; to.y = 0;
+            return root + Vector3.up * (shooterSpec.height + 0.35f) + to.normalized * 0.3f;
         }
 
-        static float HopDuration(Vector3 a, Vector3 b, float h)
-        {
-            float up = Mathf.Sqrt(2f * h / 9.81f);
-            float down = Mathf.Sqrt(2f * Mathf.Max(0.001f, h + a.y - b.y) / 9.81f);
-            return up + down;
-        }
+        public static BallPhysics.Hoop ShotHoopPhysics() { return BallPhysics.Hoop.Standard(1f); }
 
         Vector3 Fwd(PlayerFigure f, float t)
         {
@@ -90,106 +91,133 @@ namespace Game7
         {
             Vector3 fw = Fwd(f, t);
             Vector3 right = Vector3.Cross(Vector3.up, fw);
-            return PlayerFigure.EvalPath(f.spec.path, t) + fw * 0.35f + right * 0.25f;
+            Vector3 p = PlayerFigure.EvalPath(f.spec.path, t) + fw * 0.35f + right * 0.25f;
+            p.y = handHeight;
+            return p;
         }
 
-        Vector3 ToHoop(Vector3 from)
-        {
-            Vector3 v = ArenaBuilder.ShotHoop - from;
-            v.y = 0;
-            return v.normalized;
-        }
-
-        Vector3 ReleaseAt(float t)
-        {
-            Vector3 root = shooter.EvalRoot(t);
-            return root + Vector3.up * (shooter.spec.height + 0.35f) + ToHoop(root) * 0.3f;
-        }
-
+        // ---------- build ----------
         public void Build()
         {
-            segs.Clear(); rimTimes.Clear(); dribbleTimes.Clear(); floorTimes.Clear();
+            rimTimes.Clear(); dribbleTimes.Clear(); floorTimes.Clear(); dribbles.Clear();
+            BallPhysics.Hoop hoop = ShotHoopPhysics();
 
+            // 1) physical dribbles: push down, bounce off the floor, rise back into the hand
             float tCatch = d.tCatch;
-            int dribbles = Mathf.Max(1, Mathf.FloorToInt((d.tGatherTarget - tCatch) / dribblePeriod));
-            tGather = tCatch + dribbles * dribblePeriod;
-            for (int k = 0; k < dribbles; k++) dribbleTimes.Add(tCatch + dribblePeriod * (k + 0.5f));
+            int count = Mathf.Max(1, Mathf.FloorToInt((d.tGatherTarget - tCatch) / dribblePeriod));
+            tGather = tCatch + count * dribblePeriod;
+            for (int k = 0; k < count; k++)
+            {
+                float t0 = tCatch + k * dribblePeriod;
+                Dribble db = SolveDribble(Hand(shooter, t0), Hand(shooter, t0 + dribblePeriod), t0, dribblePeriod);
+                dribbles.Add(db);
+                dribbleTimes.Add(db.tHit);
+            }
 
+            // 2) simulated inbound pass from Gasol's hands into Kawhi's
             Vector3 catchPt = Hand(shooter, tCatch);
-            catchPt.y = 1.05f;
             Vector3 inb = PlayerFigure.EvalPath(inbounder.spec.path, d.tPass);
-            Vector3 passStart = inb + Vector3.up * 2.15f + (catchPt - inb).normalized * 0.25f;
-            passStart.y = inb.y + 2.15f;
-            passSeg = FromDuration(passStart, catchPt, d.tPass, tCatch - d.tPass);
+            Vector3 toCatch = catchPt - inb; toCatch.y = 0;
+            passStart = inb + toCatch.normalized * 0.3f + Vector3.up * 2.15f;
+            Vector3 passSpin = Vector3.Cross(toCatch.normalized, Vector3.up) * 6f;
+            float passT = tCatch - d.tPass;
+            Vector3 pv = BallPhysics.SolveThrow(passStart, catchPt, passT, passSpin, hoop, physics);
+            pass = BallPhysics.Simulate(passStart, pv, passSpin, d.tPass, passT, hoop, physics, 240f, true);
 
-            releasePt = ReleaseAt(d.tRelease);
-            Vector3 C = ArenaBuilder.ShotHoop;
-            Vector3 dd = C - releasePt; dd.y = 0; dd.Normalize();
-            Vector3 pp = Vector3.Cross(Vector3.up, dd);
-            float cy = ArenaBuilder.RimH + 0.13f;
-            Vector3[] pts =
+            // 3) the shot
+            releasePt = ReleasePoint(shooter.spec, d.tRelease);
+            releaseRot = RollRot(d.tRelease);
+            string key = ShotBake.SettingsKey(physics, goal);
+            if (bake != null && bake.Matches(releasePt, d.tRelease, key))
             {
-                C - dd * 0.21f,
-                C + dd * 0.19f + pp * 0.07f,
-                C - pp * 0.19f + dd * 0.03f,
-                C + pp * 0.09f
-            };
-            for (int i = 0; i < pts.Length; i++) pts[i].y = cy;
-            rimPoints = pts;
-
-            float t = d.tRelease;
-            segs.Add(FromDuration(releasePt, pts[0], t, flightTime));
-            t += flightTime;
-            rimTimes.Add(t);
-            for (int i = 0; i < 3; i++)
-            {
-                float dur = HopDuration(pts[i], pts[i + 1], hopHeights[Mathf.Min(i, hopHeights.Length - 1)]);
-                segs.Add(FromDuration(pts[i], pts[i + 1], t, dur));
-                t += dur;
-                rimTimes.Add(t);
+                shot = bake.ToResult();
+                UsingBake = true;
             }
-
-            Vector3 floorPt = C + dd * 0.15f;
-            floorPt.y = 0.12f;
-            float lastHop = hopHeights.Length > 3 ? hopHeights[3] : 0.05f;
-            float dDur = HopDuration(pts[3], floorPt, lastHop);
-            Seg drop = FromDuration(pts[3], floorPt, t, dDur);
-            segs.Add(drop);
-            float vy = drop.v0.y;
-            float dy = pts[3].y - ArenaBuilder.RimH;
-            tMake = t + (vy + Mathf.Sqrt(vy * vy + 2f * 9.81f * dy)) / 9.81f;
-            t += dDur;
-            floorTimes.Add(t);
-
-            Vector3 vIn = drop.v0 + G * dDur;
-            Vector3 p = floorPt;
-            Vector3 vh = new Vector3(vIn.x, 0, vIn.z) * 0.6f;
-            float vyOut = -vIn.y * 0.55f;
-            for (int k = 0; k < 7 && vyOut > 0.35f; k++)
+            else
             {
-                float dur = 2f * vyOut / 9.81f;
-                segs.Add(new Seg { t0 = t, t1 = t + dur, p0 = p, v0 = new Vector3(vh.x, vyOut, vh.z) });
-                p += vh * dur;
-                t += dur;
-                floorTimes.Add(t);
-                vyOut *= 0.55f;
-                vh *= 0.75f;
+                Debug.LogWarning("Game7: no matching ShotBake, so solving the shot now (run Game 7 > Bake Ball Physics to save it).");
+                shot = SolveShotNow(hoop);
+                UsingBake = false;
             }
-            restPoint = p;
-            restTime = t;
-            rollVel = vh;
+            rimTimes.AddRange(shot.rimTimes);
+            floorTimes.AddRange(shot.floorTimes);
+            tMake = shot.made ? shot.makeTime : 99f;
 
-            // bullet-time arc
+            List<Vector3> rp = new List<Vector3>();
+            foreach (float t in shot.rimTimes) rp.Add(shot.PosAt(t));
+            rimPoints = rp.ToArray();
+
             if (arc != null)
             {
-                int n = 70;
+                int n = 90;
+                float end = tMake < 90f ? tMake + 0.2f : d.tRelease + 3f;
                 arc.positionCount = n;
-                for (int i = 0; i < n; i++) arc.SetPosition(i, Eval(Mathf.Lerp(d.tRelease, tMake, i / (n - 1f))));
+                for (int i = 0; i < n; i++) arc.SetPosition(i, shot.PosAt(Mathf.Lerp(d.tRelease, end, i / (n - 1f))));
             }
-            for (int i = 0; i < bounceLabels.Count && i < rimPoints.Length; i++)
-                bounceLabels[i].transform.localPosition = rimPoints[i] + Vector3.up * 0.28f;
-
+            for (int i = 0; i < bounceLabels.Count; i++)
+            {
+                bool has = i < rimPoints.Length;
+                if (has) bounceLabels[i].transform.localPosition = rimPoints[i] + Vector3.up * 0.28f;
+            }
             built = true;
+        }
+
+        BallPhysics.Result SolveShotNow(BallPhysics.Hoop hoop)
+        {
+            float duration = Mathf.Max(4f, d.endTime - d.tRelease + 0.5f);
+            for (int s = 0; s < 40; s++)
+            {
+                if (BallPhysics.Solve(releasePt, d.tRelease, hoop, physics, goal, solveSeed + s, 3000, out Vector3 v, out Vector3 w, out int tries))
+                    return BallPhysics.Simulate(releasePt, v, w, d.tRelease, duration, hoop, physics, 240f, true);
+            }
+            Debug.LogWarning("Game7: could not find a 4-bounce solution; using a plain make.");
+            Vector3 aim = hoop.rimCenter + Vector3.up * 0.1f;
+            Vector3 v0 = BallPhysics.SolveThrow(releasePt, aim, 1.1f, Vector3.zero, hoop, physics);
+            return BallPhysics.Simulate(releasePt, v0, Vector3.zero, d.tRelease, duration, hoop, physics, 240f, true);
+        }
+
+        Dribble SolveDribble(Vector3 a, Vector3 b, float t0, float period)
+        {
+            float g = physics.gravity, e = physics.floorBounce, r = BallPhysics.Radius;
+            float h0 = a.y - r, h1 = b.y - r;
+            float lo = 0f, hi = 25f;
+            for (int i = 0; i < 40; i++)
+            {
+                float mid = 0.5f * (lo + hi);
+                if (DribbleTime(mid, h0, h1, g, e) > period) lo = mid; else hi = mid;
+            }
+            float v0 = hi;
+            float tau1 = (-v0 + Mathf.Sqrt(v0 * v0 + 2f * g * h0)) / g;
+            float vi = Mathf.Sqrt(v0 * v0 + 2f * g * h0);
+            return new Dribble { t0 = t0, t1 = t0 + period, tHit = t0 + tau1, v0 = v0, vUp = e * vi, a = a, b = b };
+        }
+
+        static float DribbleTime(float v0, float h0, float h1, float g, float e)
+        {
+            float tau1 = (-v0 + Mathf.Sqrt(v0 * v0 + 2f * g * h0)) / g;
+            float vu = e * Mathf.Sqrt(v0 * v0 + 2f * g * h0);
+            float disc = vu * vu - 2f * g * h1;
+            if (disc < 0f) return 1e6f;             // can't make it back up to the hand
+            return tau1 + (vu - Mathf.Sqrt(disc)) / g;
+        }
+
+        Vector3 EvalDribble(Dribble db, float t)
+        {
+            float u = Mathf.Clamp01((t - db.t0) / (db.t1 - db.t0));
+            Vector3 p = Vector3.Lerp(db.a, db.b, u);
+            float g = physics.gravity, r = BallPhysics.Radius;
+            if (t < db.tHit) { float s = t - db.t0; p.y = db.a.y - db.v0 * s - 0.5f * g * s * s; }
+            else { float s = t - db.tHit; p.y = r + db.vUp * s - 0.5f * g * s * s; }
+            p.y = Mathf.Max(r, p.y);
+            return p;
+        }
+
+        Quaternion RollRot(float t)
+        {
+            if (t < d.tCatch) return pass != null ? pass.RotAt(t) : Quaternion.identity;
+            Vector3 fw = Fwd(shooter, t);
+            float dist = (t - d.tCatch) * 2.4f;
+            return Quaternion.AngleAxis(dist / BallPhysics.Radius * Mathf.Rad2Deg, Vector3.Cross(Vector3.up, fw));
         }
 
         public Vector3 Eval(float t)
@@ -197,29 +225,30 @@ namespace Game7
             if (t < d.tPass)
             {
                 Vector3 inb = PlayerFigure.EvalPath(inbounder.spec.path, t);
-                return passSeg.p0 + (inb - PlayerFigure.EvalPath(inbounder.spec.path, d.tPass));
+                return passStart + (inb - PlayerFigure.EvalPath(inbounder.spec.path, d.tPass));
             }
-            if (t < d.tCatch) return passSeg.At(t);
+            if (t < d.tCatch) return pass.PosAt(t);
             if (t < tGather)
             {
-                Vector3 h = Hand(shooter, t);
-                h.y = 0.12f + 0.93f * Mathf.Abs(Mathf.Cos(Mathf.PI * (t - d.tCatch) / dribblePeriod));
-                return h;
+                foreach (Dribble db in dribbles) if (t < db.t1) return EvalDribble(db, t);
             }
             if (t < d.tRelease)
             {
                 Vector3 a = Hand(shooter, tGather);
-                a.y = 1.05f;
                 float u = Mathf.SmoothStep(0f, 1f, (t - tGather) / Mathf.Max(0.01f, d.tRelease - tGather));
                 Vector3 root = shooter.EvalRoot(t);
-                Vector3 pocket = root + Vector3.up * (shooter.spec.height * 0.62f) + ToHoop(root) * 0.3f;
+                Vector3 to = ArenaBuilder.ShotHoop - root; to.y = 0;
+                Vector3 pocket = root + Vector3.up * (shooter.spec.height * 0.62f) + to.normalized * 0.3f;
                 if (u < 0.5f) return Vector3.Lerp(a, pocket, u * 2f);
-                return Vector3.Lerp(pocket, ReleaseAt(t), (u - 0.5f) * 2f);
+                return Vector3.Lerp(pocket, ReleasePoint(shooter.spec, t), (u - 0.5f) * 2f);
             }
-            for (int i = 0; i < segs.Count; i++)
-                if (t < segs[i].t1) return segs[i].At(t);
-            float r = t - restTime;
-            return restPoint + rollVel * ((1f - Mathf.Exp(-r * 1.5f)) / 1.5f);
+            return shot.PosAt(t);
+        }
+
+        Quaternion EvalRot(float t)
+        {
+            if (t < d.tRelease) return RollRot(t);
+            return shot.RotAt(t) * releaseRot;
         }
 
         public bool HolderIs(PlayerFigure f, float t)
@@ -234,6 +263,31 @@ namespace Game7
         }
 
         // ---------- visuals ----------
+        static Texture2D BallTexture()
+        {
+            int W = 512, H = 256;
+            Texture2D tex = new Texture2D(W, H, TextureFormat.RGBA32, true) { name = "Basketball", wrapMode = TextureWrapMode.Repeat };
+            Color32[] px = new Color32[W * H];
+            System.Random rng = new System.Random(2019);
+            const float seam = 0.022f;
+            for (int y = 0; y < H; y++)
+            {
+                float lat = ((y + 0.5f) / H - 0.5f) * Mathf.PI;
+                for (int x = 0; x < W; x++)
+                {
+                    float lon = (x + 0.5f) / W * Mathf.PI * 2f;
+                    Vector3 dir = new Vector3(Mathf.Cos(lat) * Mathf.Cos(lon), Mathf.Sin(lat), Mathf.Cos(lat) * Mathf.Sin(lon));
+                    bool isSeam = Mathf.Abs(dir.y) < seam || Mathf.Abs(dir.x) < seam || Mathf.Abs(Mathf.Abs(dir.z) - 0.62f) < seam;
+                    float pebble = 0.86f + 0.14f * (float)rng.NextDouble();
+                    Color c = isSeam ? new Color(0.06f, 0.05f, 0.04f) : new Color(0.78f * pebble, 0.34f * pebble, 0.11f * pebble);
+                    px[y * W + x] = c;
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(true);
+            return tex;
+        }
+
         void MakeVisuals()
         {
             GameObject b = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -241,22 +295,12 @@ namespace Game7
             Destroy(b.GetComponent<Collider>());
             ballT = b.transform;
             ballT.SetParent(transform, false);
-            ballT.localScale = Vector3.one * 0.24f;
-            b.GetComponent<Renderer>().sharedMaterial = Game7Assets.Lit(new Color(0.85f, 0.38f, 0.12f), 0.3f);
-
-            // seams so you can see the backspin
-            MeshKit k = new MeshKit();
-            k.Torus(Vector3.zero, 0.502f, 0.012f, 32, 4);
-            Mesh seam = k.ToMesh("Seam");
-            Material black = Game7Assets.Lit(new Color(0.05f, 0.05f, 0.05f));
-            for (int i = 0; i < 2; i++)
-            {
-                GameObject s = new GameObject("Seam");
-                s.transform.SetParent(ballT, false);
-                s.transform.localRotation = i == 0 ? Quaternion.identity : Quaternion.Euler(90, 0, 0);
-                s.AddComponent<MeshFilter>().sharedMesh = seam;
-                s.AddComponent<MeshRenderer>().sharedMaterial = black;
-            }
+            ballT.localScale = Vector3.one * (BallPhysics.Radius * 2f);
+            Material m = new Material(Game7Assets.Lit(Color.white, 0.25f));
+            Texture2D tex = BallTexture();
+            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
+            m.mainTexture = tex;
+            b.GetComponent<Renderer>().sharedMaterial = m;
 
             trail = b.AddComponent<TrailRenderer>();
             trail.time = 0.5f;
@@ -275,7 +319,7 @@ namespace Game7
             arc.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             arc.enabled = false;
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++)
             {
                 TextMesh tm = Game7Assets.Text(transform, (i + 1).ToString(), Vector3.zero, 0.16f, new Color(1f, 0.9f, 0.3f));
                 tm.gameObject.SetActive(false);
@@ -290,20 +334,14 @@ namespace Game7
             float T = d.T;
             LocalPos = Eval(T);
             ballT.localPosition = LocalPos;
-
-            // spin: backspin in flight, roll while dribbling
-            Vector3 dir = ToHoop(releasePt);
-            Vector3 axis = Vector3.Cross(Vector3.up, dir);
-            float spin = T >= d.tRelease ? -(T - d.tRelease) * 900f : T * 500f;
-            ballT.localRotation = Quaternion.AngleAxis(spin, axis);
+            ballT.localRotation = EvalRot(T);
 
             bool slow = !d.Waiting && (d.Paused || d.SpeedSetting < 0.99f);
             bool inFlight = T > d.tRelease && T < tMake + 0.3f;
             trail.emitting = inFlight && slow && !d.Paused;
 
             float scale = transform.lossyScale.x;
-            bool showArc = showArcWhenSlow && slow && T > d.tRelease - 0.6f && T < tMake + 2f;
-            arc.enabled = showArc;
+            arc.enabled = showArcWhenSlow && slow && T > d.tRelease - 0.6f && T < tMake + 2f;
             arc.widthMultiplier = 0.025f * scale;
             trail.widthMultiplier = 0.16f * scale;
 

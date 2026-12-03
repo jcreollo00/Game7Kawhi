@@ -6,6 +6,7 @@ namespace Game7
 {
     public enum Team { Toronto, Philadelphia }
     public enum PoseKind { Jump, ArmsUp, Crouch, Celebrate, HeadDown }
+    public enum BodyStyle { Detailed, Simple }
 
     [Serializable]
     public class PoseSpec
@@ -22,10 +23,22 @@ namespace Game7
     public class PlayerSpec
     {
         public string displayName = "Player";
+        public string lastName = "";
         public int number;
         public Team team;
         public float height = 2f;
+        [Range(0f, 1f)] public float build = 0.5f;
         public Color skin = new Color(0.45f, 0.3f, 0.2f);
+        public Color hair = new Color(0.05f, 0.04f, 0.03f);
+        public bool beard;
+
+        [Header("Body")]
+        public BodyStyle bodyStyle = BodyStyle.Detailed;
+        [Tooltip("Optional: a Humanoid model (e.g. Mixamo FBX with Rig = Humanoid). It replaces the built-in body " +
+                 "and is posed automatically from the same choreography.")]
+        public GameObject modelOverride;
+
+        [Header("Choreography")]
         [Tooltip("Keyframes: x = time (s after inbound), y = court X, z = court Z")]
         public List<Vector3> path = new List<Vector3>();
         public List<PoseSpec> poses = new List<PoseSpec>();
@@ -34,25 +47,33 @@ namespace Game7
     }
 
     /// <summary>
-    /// A simple primitive-built basketball player animated procedurally from a keyframed path + poses.
-    /// Everything is evaluated from the Director's time, so bullet time / slow motion just work.
-    /// Swap in a Mixamo model later by hiding "Body" and driving an Animator from the same path.
+    /// One player. The body can be the detailed procedural athlete, the simple blocky figure,
+    /// or any Humanoid model. All of them are driven from the Director's time, so bullet time,
+    /// slow motion and restart just work.
     /// </summary>
     public class PlayerFigure : MonoBehaviour
     {
         public PlayerSpec spec;
 
-        Transform body, hips, torso, head, legL, legR, armL, armR, labelT;
+        AthleteRig rig;
+        Transform labelT, cam;
+
+        // simple body parts
+        Transform hips, torso, head, legL, legR, armL, armR;
         float hipH;
-        Transform cam;
 
         public void Init(PlayerSpec s)
         {
             spec = s;
-            Build();
+            if (s.modelOverride != null) BuildHumanoid();
+            if (rig == null && s.bodyStyle == BodyStyle.Detailed) BuildDetailed();
+            if (rig == null) BuildSimple();
+            labelT = Game7Assets.Text(transform, spec.displayName + "  #" + spec.number, new Vector3(0, spec.height + 0.35f, 0), 0.14f,
+                new Color(1f, 0.92f, 0.5f)).transform;
+            labelT.gameObject.SetActive(false);
         }
 
-        // ---------- pure evaluation (used by ball too) ----------
+        // ---------- pure evaluation (also used by the ball) ----------
         public static Vector3 EvalPath(List<Vector3> path, float t)
         {
             if (path == null || path.Count == 0) return Vector3.zero;
@@ -66,7 +87,6 @@ namespace Game7
                 Vector3 p0 = Flat(path[Mathf.Max(0, i - 1)]);
                 Vector3 p1 = Flat(a), p2 = Flat(b);
                 Vector3 p3 = Flat(path[Mathf.Min(n - 1, i + 2)]);
-                // Catmull-Rom, but hold still when two keys share a position
                 if ((p2 - p1).sqrMagnitude < 1e-6f) return p1;
                 if ((p1 - p0).sqrMagnitude < 1e-6f) p0 = p1 - (p2 - p1);
                 if ((p3 - p2).sqrMagnitude < 1e-6f) p3 = p2 + (p2 - p1);
@@ -78,7 +98,9 @@ namespace Game7
 
         static Vector3 Flat(Vector3 k) { return new Vector3(k.y, 0, k.z); }
 
-        public float JumpAt(float t)
+        public float JumpAt(float t) { return JumpAt(spec, t); }
+
+        public static float JumpAt(PlayerSpec spec, float t)
         {
             float j = 0f;
             foreach (PoseSpec p in spec.poses)
@@ -90,7 +112,8 @@ namespace Game7
             return j;
         }
 
-        public Vector3 EvalRoot(float t) { return EvalPath(spec.path, t) + Vector3.up * JumpAt(t); }
+        public Vector3 EvalRoot(float t) { return EvalRoot(spec, t); }
+        public static Vector3 EvalRoot(PlayerSpec s, float t) { return EvalPath(s.path, t) + Vector3.up * JumpAt(s, t); }
 
         static float Ramp(PoseSpec p, float t)
         {
@@ -98,7 +121,61 @@ namespace Game7
             return Mathf.Clamp01(Mathf.Min((t - p.t0) / 0.12f, (p.t1 - t) / 0.12f)) * p.amount;
         }
 
-        // ---------- building ----------
+        // ---------- bodies ----------
+        void BuildDetailed()
+        {
+            bool tor = spec.team == Team.Toronto;
+            ProceduralAthlete.Look lk = new ProceduralAthlete.Look
+            {
+                height = spec.height,
+                build = spec.build,
+                skin = spec.skin,
+                hair = spec.hair,
+                beard = spec.beard,
+                lastName = string.IsNullOrEmpty(spec.lastName) ? LastWord(spec.displayName) : spec.lastName,
+                number = spec.number,
+                jersey = tor ? new Color(0.95f, 0.95f, 0.95f) : new Color(0.05f, 0.26f, 0.6f),
+                shorts = tor ? new Color(0.95f, 0.95f, 0.95f) : new Color(0.05f, 0.26f, 0.6f),
+                trim = tor ? new Color(0.78f, 0.06f, 0.12f) : new Color(0.82f, 0.08f, 0.15f),
+                numberColor = tor ? new Color(0.78f, 0.06f, 0.12f) : new Color(0.97f, 0.97f, 0.97f),
+                socks = tor ? new Color(0.95f, 0.95f, 0.95f) : new Color(0.06f, 0.06f, 0.07f),
+                shoes = tor ? new Color(0.92f, 0.92f, 0.92f) : new Color(0.08f, 0.08f, 0.09f),
+            };
+            Transform body = new GameObject("Body (detailed)").transform;
+            body.SetParent(transform, false);
+            rig = ProceduralAthlete.Build(body, lk);
+        }
+
+        static string LastWord(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            string[] parts = s.Split(' ');
+            return parts[parts.Length - 1];
+        }
+
+        void BuildHumanoid()
+        {
+            GameObject model = Instantiate(spec.modelOverride, transform);
+            model.name = "Body (" + spec.modelOverride.name + ")";
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localRotation = Quaternion.identity;
+            Animator anim = model.GetComponentInChildren<Animator>();
+            if (anim == null || !anim.isHuman)
+            {
+                Debug.LogWarning("Game7: model for " + spec.displayName + " is not a Humanoid. Set Rig > Animation Type = Humanoid in its import settings.");
+                Destroy(model);
+                return;
+            }
+            Transform headBone = anim.GetBoneTransform(HumanBodyBones.Head);
+            float headY = headBone != null ? transform.InverseTransformPoint(headBone.position).y : 0f;
+            if (headY > 0.1f) model.transform.localScale *= (spec.height * 0.9f) / headY;   // head bone sits ~90% of standing height
+            AthleteRig r = AthleteRig.FromHumanoid(model.transform, anim);
+            if (r == null) { Destroy(model); return; }
+            anim.enabled = false;
+            foreach (Collider c in model.GetComponentsInChildren<Collider>()) Destroy(c);
+            rig = r;
+        }
+
         Transform Node(string n, Transform parent, Vector3 pos)
         {
             Transform t = new GameObject(n).transform;
@@ -115,29 +192,23 @@ namespace Game7
             g.transform.SetParent(parent, false);
             g.transform.localPosition = pos;
             g.transform.localScale = scale;
-            Renderer r = g.GetComponent<Renderer>();
-            r.sharedMaterial = m;
+            g.GetComponent<Renderer>().sharedMaterial = m;
         }
 
-        void Build()
+        void BuildSimple()
         {
             float H = spec.height;
             hipH = 0.48f * H;
-            float legLen = hipH;
-            float armLen = 0.36f * H;
-            float torsoLen = 0.33f * H;
-
+            float legLen = hipH, armLen = 0.36f * H, torsoLen = 0.33f * H;
             bool tor = spec.team == Team.Toronto;
             Color jersey = tor ? new Color(0.95f, 0.95f, 0.95f) : new Color(0.04f, 0.27f, 0.62f);
             Color trim = tor ? new Color(0.80f, 0.07f, 0.12f) : new Color(0.95f, 0.95f, 0.97f);
-            Material jm = Game7Assets.Lit(jersey, 0.2f);
-            Material sk = Game7Assets.Lit(spec.skin, 0.35f);
+            Material jm = Game7Assets.Lit(jersey, 0.2f), sk = Game7Assets.Lit(spec.skin, 0.35f);
             Material shoe = Game7Assets.Lit(tor ? new Color(0.08f, 0.08f, 0.08f) : new Color(0.9f, 0.9f, 0.9f), 0.4f);
             Material trimM = Game7Assets.Lit(trim, 0.2f);
 
-            body = Node("Body", transform, Vector3.zero);
+            Transform body = Node("Body (simple)", transform, Vector3.zero);
             hips = Node("Hips", body, new Vector3(0, hipH, 0));
-
             legL = Node("Leg L", hips, new Vector3(-0.11f, 0, 0));
             legR = Node("Leg R", hips, new Vector3(0.11f, 0, 0));
             foreach (Transform leg in new[] { legL, legR })
@@ -145,30 +216,20 @@ namespace Game7
                 Part(PrimitiveType.Capsule, leg, new Vector3(0, -legLen * 0.5f, 0), new Vector3(0.15f, legLen * 0.5f, 0.15f), sk);
                 Part(PrimitiveType.Cube, leg, new Vector3(0, -legLen + 0.05f, 0.05f), new Vector3(0.13f, 0.1f, 0.3f), shoe);
             }
-            Part(PrimitiveType.Cube, hips, new Vector3(0, -0.1f, 0), new Vector3(0.44f, 0.3f, 0.27f), jm);   // shorts
-            Part(PrimitiveType.Cube, hips, new Vector3(0, -0.24f, 0), new Vector3(0.45f, 0.03f, 0.28f), trimM);
-
+            Part(PrimitiveType.Cube, hips, new Vector3(0, -0.1f, 0), new Vector3(0.44f, 0.3f, 0.27f), jm);
             torso = Node("Torso", hips, Vector3.zero);
             Part(PrimitiveType.Cube, torso, new Vector3(0, torsoLen * 0.5f + 0.02f, 0), new Vector3(0.46f, torsoLen, 0.25f), jm);
-            Part(PrimitiveType.Cube, torso, new Vector3(0, torsoLen + 0.01f, 0), new Vector3(0.3f, 0.04f, 0.26f), trimM);
-
             string num = spec.number.ToString();
             TextMesh front = Game7Assets.Text(torso, num, new Vector3(0, torsoLen * 0.55f, 0.13f), 0.22f, trim);
             front.transform.localRotation = Quaternion.Euler(0, 180, 0);
             Game7Assets.Text(torso, num, new Vector3(0, torsoLen * 0.55f, -0.13f), 0.26f, trim);
-
             armL = Node("Arm L", torso, new Vector3(-0.29f, torsoLen - 0.02f, 0));
             armR = Node("Arm R", torso, new Vector3(0.29f, torsoLen - 0.02f, 0));
             foreach (Transform arm in new[] { armL, armR })
                 Part(PrimitiveType.Capsule, arm, new Vector3(0, -armLen * 0.5f, 0), new Vector3(0.11f, armLen * 0.5f, 0.11f), sk);
-
             head = Node("Head", torso, new Vector3(0, torsoLen + 0.15f, 0));
             Part(PrimitiveType.Sphere, head, new Vector3(0, 0.03f, 0), new Vector3(0.22f, 0.26f, 0.24f), sk);
-            Part(PrimitiveType.Capsule, head, new Vector3(0, -0.08f, 0), new Vector3(0.12f, 0.08f, 0.12f), sk); // neck
-
-            labelT = Game7Assets.Text(transform, spec.displayName + "  #" + num, new Vector3(0, H + 0.35f, 0), 0.14f,
-                new Color(1f, 0.92f, 0.5f)).transform;
-            labelT.gameObject.SetActive(false);
+            Part(PrimitiveType.Cube, torso, new Vector3(0, torsoLen + 0.01f, 0), new Vector3(0.3f, 0.04f, 0.26f), trimM);
         }
 
         // ---------- animation ----------
@@ -185,7 +246,7 @@ namespace Game7
             vel.y = 0;
             float spd = vel.magnitude;
 
-            float jump = JumpAt(T), arms = 0, crouch = 0, celeb = 0, headDown = 0;
+            float jumpBase = JumpAt(T), jump = jumpBase, arms = 0, crouch = 0, celeb = 0, headDown = 0;
             foreach (PoseSpec ps in spec.poses)
             {
                 float w = Ramp(ps, T);
@@ -197,11 +258,9 @@ namespace Game7
                     case PoseKind.HeadDown: headDown = Mathf.Max(headDown, w); break;
                 }
             }
-            if (celeb > 0f)
-            {
-                jump += celeb * Mathf.Abs(Mathf.Sin(T * 6.5f + spec.number)) * 0.28f;
-                arms = Mathf.Max(arms, celeb);
-            }
+            float hop = 0f;
+            if (celeb > 0f) hop = celeb * Mathf.Abs(Mathf.Sin(T * 6.5f + spec.number)) * 0.28f;
+            jump += hop;
 
             transform.localPosition = p + Vector3.up * jump;
 
@@ -217,28 +276,40 @@ namespace Game7
             dir.y = 0;
             if (dir.sqrMagnitude > 1e-4f) transform.localRotation = Quaternion.LookRotation(dir);
 
-            // legs
-            float swing = Mathf.Sin(T * 9f + spec.number) * Mathf.Clamp01(spd / 3.5f) * 38f * (1f - crouch);
-            legL.localRotation = Quaternion.Euler(swing, 0, 0);
-            legR.localRotation = Quaternion.Euler(-swing, 0, 0);
+            float runAmt = Mathf.Clamp01(spd / 3.5f);
+            if (rig != null)
+            {
+                AthleteRig.Pose pose = new AthleteRig.Pose
+                {
+                    runPhase = T * 9f + spec.number,
+                    runAmount = runAmt * (1f - crouch),
+                    crouch = crouch,
+                    armsUp = arms,
+                    celebrate = celeb,
+                    headDown = headDown,
+                    airborne = Mathf.Clamp01(jumpBase * 4f + hop * 2f),
+                    wave = Mathf.Sin(T * 10f) * 20f
+                };
+                rig.Apply(pose);
+            }
+            else
+            {
+                float swing = Mathf.Sin(T * 9f + spec.number) * runAmt * 38f * (1f - crouch);
+                legL.localRotation = Quaternion.Euler(swing, 0, 0);
+                legR.localRotation = Quaternion.Euler(-swing, 0, 0);
+                float drop = crouch * 0.42f * hipH;
+                hips.localPosition = new Vector3(0, hipH - drop, 0);
+                float legScale = (hipH - drop) / hipH;
+                legL.localScale = legR.localScale = new Vector3(1, legScale, 1);
+                torso.localRotation = Quaternion.Euler(crouch * 30f + headDown * 12f, 0, 0);
+                head.localRotation = Quaternion.Euler(headDown * 25f - crouch * 20f, 0, 0);
+                float armsW = Mathf.Max(arms, celeb);
+                float armSwing = -swing * 0.8f;
+                float wave = celeb > 0f ? Mathf.Sin(T * 10f) * 15f * celeb : 0f;
+                armL.localRotation = Quaternion.Euler(Mathf.Lerp(armSwing - crouch * 55f, -165f + wave, armsW), 0, -8f - armsW * 10f);
+                armR.localRotation = Quaternion.Euler(Mathf.Lerp(-armSwing - crouch * 55f, -165f - wave, armsW), 0, 8f + armsW * 10f);
+            }
 
-            // crouch: lower hips, shorten legs, lean forward
-            float drop = crouch * 0.42f * hipH;
-            hips.localPosition = new Vector3(0, hipH - drop, 0);
-            float legScale = (hipH - drop) / hipH;
-            legL.localScale = legR.localScale = new Vector3(1, legScale, 1);
-            torso.localRotation = Quaternion.Euler(crouch * 30f + headDown * 12f, 0, 0);
-            head.localRotation = Quaternion.Euler(headDown * 25f - crouch * 20f, 0, 0);
-
-            // arms
-            float armSwing = -swing * 0.8f;
-            float wave = celeb > 0f ? Mathf.Sin(T * 10f) * 15f * celeb : 0f;
-            float restL = armSwing - crouch * 55f;
-            float restR = -armSwing - crouch * 55f;
-            armL.localRotation = Quaternion.Euler(Mathf.Lerp(restL, -165f + wave, arms), 0, -8f - arms * 10f);
-            armR.localRotation = Quaternion.Euler(Mathf.Lerp(restR, -165f - wave, arms), 0, 8f + arms * 10f);
-
-            // name label in bullet time
             bool show = d.Paused && !d.Waiting;
             if (labelT.gameObject.activeSelf != show) labelT.gameObject.SetActive(show);
             if (show && cam != null) labelT.rotation = Quaternion.LookRotation(labelT.position - cam.position);

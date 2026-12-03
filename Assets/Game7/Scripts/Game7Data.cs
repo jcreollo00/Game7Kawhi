@@ -27,6 +27,13 @@ namespace Game7
             };
         }
 
+        static PlayerSpec Look(PlayerSpec p, float build, bool beard)
+        {
+            p.build = build;
+            p.beard = beard;
+            return p;
+        }
+
         public static List<PlayerSpec> DefaultPlayers()
         {
             Color s1 = new Color(0.40f, 0.27f, 0.19f), s2 = new Color(0.33f, 0.22f, 0.16f),
@@ -53,6 +60,7 @@ namespace Game7
                 new PoseSpec(PoseKind.Crouch, 4.5f, 6.35f),
                 new PoseSpec(PoseKind.Celebrate, 6.45f, 11f));
             kawhi.isShooter = true;
+            kawhi.bodyStyle = BodyStyle.Simple;   // Kawhi keeps the simple body for now (a custom model is planned)
             list.Add(kawhi);
 
             PlayerSpec gasol = Make("Marc Gasol", 33, Team.Toronto, 2.16f, s4,
@@ -66,45 +74,48 @@ namespace Game7
                 new PoseSpec(PoseKind.ArmsUp, 0f, 0.15f),
                 new PoseSpec(PoseKind.Celebrate, 7.0f, 11f));
             gasol.isInbounder = true;
+            gasol.build = 0.95f;
+            gasol.beard = true;
+            gasol.hair = new Color(0.12f, 0.08f, 0.05f);
             list.Add(gasol);
 
-            list.Add(Make("Kyle Lowry", 7, Team.Toronto, 1.83f, s5,
+            list.Add(Look(Make("Kyle Lowry", 7, Team.Toronto, 1.83f, s5,
                 P(0f, 3.0f, 2.5f, 1.5f, 4.0f, 3.5f, 4f, 4.2f, 3.0f, 6.4f, 4.4f, 2.8f, 7.6f, 9.8f, -4.6f, 9f, 10.4f, -5.2f),
-                new PoseSpec(PoseKind.Celebrate, 7.4f, 11f)));
+                new PoseSpec(PoseKind.Celebrate, 7.4f, 11f)), 0.75f, true));
 
-            list.Add(Make("Danny Green", 14, Team.Toronto, 1.98f, s3,
+            list.Add(Look(Make("Danny Green", 14, Team.Toronto, 1.98f, s3,
                 P(0f, 11.8f, 6.3f, 4f, 12.0f, 6.6f, 6.4f, 12.0f, 6.5f, 8.0f, 11.2f, -5.5f, 9.5f, 11.0f, -5.6f),
-                new PoseSpec(PoseKind.Celebrate, 8.0f, 11f)));
+                new PoseSpec(PoseKind.Celebrate, 8.0f, 11f)), 0.35f, true));
 
-            list.Add(Make("Pascal Siakam", 43, Team.Toronto, 2.06f, s2,
+            list.Add(Look(Make("Pascal Siakam", 43, Team.Toronto, 2.06f, s2,
                 P(0f, 9.5f, 1.5f, 1.0f, 9.0f, 2.2f, 2.5f, 10.5f, 1.8f, 6.4f, 10.8f, 1.5f, 7.6f, 11.5f, -5.2f, 9f, 11.3f, -5.0f),
-                new PoseSpec(PoseKind.Celebrate, 7.6f, 11f)));
+                new PoseSpec(PoseKind.Celebrate, 7.6f, 11f)), 0.45f, false));
 
             // ---------------- Philadelphia ----------------
-            list.Add(Make("Ben Simmons", 25, Team.Philadelphia, 2.08f, s3,
+            list.Add(Look(Make("Ben Simmons", 25, Team.Philadelphia, 2.08f, s3,
                 P(0f, 6.1f, -1.3f, 0.45f, 6.6f, -2.6f, 1.2f, 7.7f, -3.5f, 2.0f, 9.2f, -4.7f, 2.85f, 10.4f, -5.0f,
                   3.4f, 10.5f, -5.1f, 6.3f, 10.4f, -5.0f, 8.5f, 8.5f, -3.0f, 12f, 3.0f, -1.0f),
                 new PoseSpec(PoseKind.ArmsUp, 3.05f, 3.4f, 0.6f),
-                new PoseSpec(PoseKind.HeadDown, 6.5f, 14f)));
+                new PoseSpec(PoseKind.HeadDown, 6.5f, 14f)), 0.6f, false));
 
-            list.Add(Make("Joel Embiid", 21, Team.Philadelphia, 2.13f, s2,
+            list.Add(Look(Make("Joel Embiid", 21, Team.Philadelphia, 2.13f, s2,
                 P(0f, 9.6f, -1.0f, 1.5f, 10.2f, -2.5f, 2.6f, 11.4f, -4.5f, 3.05f, 11.55f, -4.6f, 3.8f, 11.55f, -4.6f,
                   4.8f, 11.9f, -3.5f, 6.3f, 12.0f, -3.0f, 8.5f, 9.0f, -2.0f, 12f, 2.0f, -1.0f),
                 new PoseSpec(PoseKind.ArmsUp, 3.0f, 3.9f),
                 new PoseSpec(PoseKind.Jump, 3.1f, 3.85f, 0.7f),
-                new PoseSpec(PoseKind.HeadDown, 6.5f, 14f)));
+                new PoseSpec(PoseKind.HeadDown, 6.5f, 14f)), 1f, true));
 
-            list.Add(Make("Jimmy Butler", 23, Team.Philadelphia, 2.01f, s5,
+            list.Add(Look(Make("Jimmy Butler", 23, Team.Philadelphia, 2.01f, s5,
                 P(0f, 3.6f, 1.9f, 4f, 4.8f, 2.4f, 6.4f, 5.0f, 2.4f, 9f, 5.2f, 2.0f),
-                new PoseSpec(PoseKind.HeadDown, 6.5f, 14f)));
+                new PoseSpec(PoseKind.HeadDown, 6.5f, 14f)), 0.6f, true));
 
-            list.Add(Make("Tobias Harris", 12, Team.Philadelphia, 2.06f, s3,
+            list.Add(Look(Make("Tobias Harris", 12, Team.Philadelphia, 2.06f, s3,
                 P(0f, 11.3f, 5.6f, 6.4f, 11.4f, 5.8f, 9f, 10.0f, 4.0f),
-                new PoseSpec(PoseKind.HeadDown, 6.5f, 14f)));
+                new PoseSpec(PoseKind.HeadDown, 6.5f, 14f)), 0.55f, true));
 
-            list.Add(Make("JJ Redick", 17, Team.Philadelphia, 1.93f, s4,
+            list.Add(Look(Make("JJ Redick", 17, Team.Philadelphia, 1.93f, s4,
                 P(0f, 8.8f, 1.0f, 2.5f, 9.9f, 1.3f, 6.4f, 10.1f, 1.1f, 9f, 8.5f, 1.5f),
-                new PoseSpec(PoseKind.HeadDown, 6.5f, 14f)));
+                new PoseSpec(PoseKind.HeadDown, 6.5f, 14f)), 0.3f, true));
 
             return list;
         }

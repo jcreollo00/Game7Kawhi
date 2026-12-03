@@ -84,10 +84,29 @@ namespace Game7
         public Color roofColor = new Color(0.03f, 0.035f, 0.05f);
         public Color ledColor = new Color(0.85f, 0.06f, 0.12f);
 
+        [Header("What to build (turn parts off when you drop in a premade stadium)")]
+        public bool buildFloorAndCourt = true;
+        public bool buildHoops = true;
+        public bool buildSeatingBowl = true;
+        public bool buildRoof = true;
+        public bool buildJumbotron = true;
+        public bool buildBenches = true;
+
+        [Header("Premade stadium (optional)")]
+        [Tooltip("A stadium model/prefab. It is placed inside the arena so it scales with tabletop mode. " +
+                 "Line its hoop up with the orange gizmo rings (the ball physics uses those exact rim positions).")]
+        public GameObject customVenue;
+        public Vector3 venuePosition;
+        public Vector3 venueRotation;
+        public float venueScale = 1f;
+        [Tooltip("Part of the custom venue to hide in tabletop mode (usually its roof).")]
+        public string venueRoofChildName = "";
+
         public static ArenaBuilder I;
 
         [NonSerialized] public Transform shotNet;
         GameObject roofGO;
+        GameObject venueRoof;
         readonly List<TextMesh> jumbo = new List<TextMesh>();
         readonly List<TextMesh> shotClocks = new List<TextMesh>();
         readonly List<GameObject> redLeds = new List<GameObject>();
@@ -104,15 +123,29 @@ namespace Game7
         void Build()
         {
             ribbonMat = Game7Assets.UnlitUnique(ledColor * 0.6f);
-            GameObject floor = Floor();
-            CourtLines();
-            Hoop(1);
-            Hoop(-1);
-            GameObject[] bowl = Bowl();
-            Roof();
-            Jumbotron();
-            Benches();
-            TryAddTeleportAreas(floor, bowl[0], bowl[1]);
+            GameObject floor = null, venue = null;
+            GameObject[] bowl = new GameObject[2];
+            if (buildFloorAndCourt) { floor = Floor(); CourtLines(); }
+            if (buildHoops) { Hoop(1); Hoop(-1); }
+            if (buildSeatingBowl) bowl = Bowl();
+            if (buildRoof) Roof();
+            if (buildJumbotron) Jumbotron();
+            if (buildBenches) Benches();
+            if (customVenue != null)
+            {
+                venue = Instantiate(customVenue, transform);
+                venue.name = "Venue (" + customVenue.name + ")";
+                venue.transform.localPosition = venuePosition;
+                venue.transform.localRotation = Quaternion.Euler(venueRotation);
+                venue.transform.localScale *= venueScale;
+                foreach (Collider c in venue.GetComponentsInChildren<Collider>()) colliders.Add(c);
+                if (!string.IsNullOrEmpty(venueRoofChildName))
+                {
+                    Transform rt = FindDeep(venue.transform, venueRoofChildName);
+                    if (rt != null) venueRoof = rt.gameObject;
+                }
+            }
+            TryAddTeleportAreas(floor, bowl[0], bowl[1], venue);
         }
 
         // ---------- helpers ----------
@@ -416,7 +449,36 @@ namespace Game7
         }
 
         // ---------- runtime ----------
-        public void SetRoofVisible(bool on) { if (roofGO != null) roofGO.SetActive(on); }
+        public void SetRoofVisible(bool on)
+        {
+            if (roofGO != null) roofGO.SetActive(on);
+            if (venueRoof != null) venueRoof.SetActive(on);
+        }
+
+        static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            for (int i = 0; i < t.childCount; i++) { Transform f = FindDeep(t.GetChild(i), name); if (f != null) return f; }
+            return null;
+        }
+
+        // Shows where the court and the rims are, so a premade stadium can be lined up.
+        void OnDrawGizmos()
+        {
+            Gizmos.matrix = transform.localToWorldMatrix;
+            Gizmos.color = new Color(1f, 0.6f, 0.1f);
+            Gizmos.DrawWireCube(new Vector3(0, 0.01f, 0), new Vector3(2 * HalfL, 0.02f, 2 * HalfW));
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector3 c = new Vector3(s * (HalfL - HoopFromBaseline), RimH, 0);
+                for (int i = 0; i < 24; i++)
+                {
+                    float a0 = i / 24f * Mathf.PI * 2f, a1 = (i + 1) / 24f * Mathf.PI * 2f;
+                    Gizmos.DrawLine(c + new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)) * RimR, c + new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1)) * RimR);
+                }
+                Gizmos.DrawWireCube(new Vector3(s * (HalfL - 1.22f), 3.435f, 0), new Vector3(0.04f, 1.07f, 1.83f));
+            }
+        }
 
         public void SetCollidersEnabled(bool on)
         {

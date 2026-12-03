@@ -24,12 +24,23 @@ namespace Game7
         [Tooltip("Optional voice-over that plays when the user presses A to start.")]
         public AudioClip introNarration;
 
+        [Header("Real game audio (synced to the replay)")]
+        [Tooltip("The real broadcast / arena recording. It follows the timeline: pauses in bullet time, slows down in slow motion, restarts with the replay.")]
+        public AudioClip gameAudio;
+        [Tooltip("Seconds into the clip at the instant of the inbound pass (T = 0). Scrub the clip to find it.")]
+        public float gameAudioAtInbound = 10f;
+        [Range(0f, 1f)] public float gameAudioVolume = 1f;
+        [Tooltip("Turn off the generated crowd when the real audio already has the crowd in it.")]
+        public bool muteGeneratedCrowd = false;
+        [Tooltip("Turn off generated dribble / rim / buzzer sounds if the real audio covers them.")]
+        public bool muteGeneratedEffects = false;
+
         [Range(0f, 1f)] public float masterVolume = 1f;
         public Transform arenaRoot;
 
         AudioSource[] crowd;
         AudioLowPassFilter[] lowPass;
-        AudioSource ballSrc, buzzerSrc, heartSrc, uiSrc;
+        AudioSource ballSrc, buzzerSrc, heartSrc, uiSrc, gameSrc;
         AudioClip[] crowdClips;
         float crowdVol, nextBeat;
         bool wasFrozen, wasWaiting = true;
@@ -93,7 +104,26 @@ namespace Game7
             buzzerSrc.dopplerLevel = 0f;
 
             heartSrc = MakeSource("Heartbeat Audio", transform, 0f, 1f);
+            gameSrc = MakeSource("Game Audio (synced)", transform, 0f, 1f);
+            gameSrc.clip = gameAudio;
             uiSrc = MakeSource("UI Audio", transform, 0f, 1f);
+        }
+
+        void SyncGameAudio(Game7Director d)
+        {
+            if (gameSrc == null) return;
+            if (gameSrc.clip != gameAudio) { gameSrc.Stop(); gameSrc.clip = gameAudio; }
+            if (gameAudio == null) return;
+            float want = gameAudioAtInbound + d.T;
+            bool play = !d.Waiting && !d.Paused && want >= 0f && want < gameAudio.length - 0.05f;
+            gameSrc.volume = gameAudioVolume * masterVolume;
+            if (play)
+            {
+                gameSrc.pitch = d.SpeedSetting;
+                if (!gameSrc.isPlaying) { gameSrc.time = want; gameSrc.Play(); }
+                else if (Mathf.Abs(gameSrc.time - want) > 0.12f) gameSrc.time = want;
+            }
+            else if (gameSrc.isPlaying) gameSrc.Pause();
         }
 
         AudioSource MakeSource(string name, Transform parent, float spatial, float minDist)
@@ -126,7 +156,7 @@ namespace Game7
 
             // ---- crowd bed ----
             float L = d.CrowdLoudness();
-            float vol = (frozen ? 0.3f : L) * masterVolume;
+            float vol = (frozen ? 0.3f : L) * masterVolume * (muteGeneratedCrowd ? 0f : 1f);
             float pitch = frozen ? 0.6f : (d.Waiting ? 1f : Mathf.Clamp(d.SpeedSetting, 0.5f, 1f));
             float cutoff = frozen ? 450f : Mathf.Lerp(1200f, 9000f, L) * (d.SpeedSetting < 0.99f ? 0.6f : 1f);
             crowdVol = Mathf.MoveTowards(crowdVol, vol, dt * 1.6f);
@@ -138,17 +168,20 @@ namespace Game7
             }
 
             // ---- one-shots tied to the timeline ----
+            SyncGameAudio(d);
+
             float sfxPitch = Mathf.Clamp(d.SpeedSetting, 0.35f, 1f);
+            float fx = muteGeneratedEffects ? 0f : 1f;
             ballSrc.pitch = sfxPitch;
             buzzerSrc.pitch = sfxPitch;
             if (b != null)
             {
-                foreach (float t in b.dribbleTimes) if (d.Crossed(t)) ballSrc.PlayOneShot(dribble, 0.9f * masterVolume);
-                foreach (float t in b.rimTimes) if (d.Crossed(t)) ballSrc.PlayOneShot(rimHit, masterVolume);
-                if (d.Crossed(b.tMake)) ballSrc.PlayOneShot(swish, masterVolume);
-                foreach (float t in b.floorTimes) if (d.Crossed(t)) ballSrc.PlayOneShot(dribble, 0.6f * masterVolume);
+                foreach (float t in b.dribbleTimes) if (d.Crossed(t)) ballSrc.PlayOneShot(dribble, 0.9f * masterVolume * fx);
+                foreach (float t in b.rimTimes) if (d.Crossed(t)) ballSrc.PlayOneShot(rimHit, masterVolume * fx);
+                if (d.Crossed(b.tMake)) ballSrc.PlayOneShot(swish, masterVolume * fx);
+                foreach (float t in b.floorTimes) if (d.Crossed(t)) ballSrc.PlayOneShot(dribble, 0.6f * masterVolume * fx);
             }
-            if (d.Crossed(d.BuzzerTime)) buzzerSrc.PlayOneShot(buzzer, 0.9f * masterVolume);
+            if (d.Crossed(d.BuzzerTime)) buzzerSrc.PlayOneShot(buzzer, 0.9f * masterVolume * fx);
 
             // ---- heartbeat while the ball is on the rim (and in bullet time) ----
             bool tense = frozen || (!d.Waiting && b != null && d.T > d.tRelease - 0.4f && d.T < b.tMake);
