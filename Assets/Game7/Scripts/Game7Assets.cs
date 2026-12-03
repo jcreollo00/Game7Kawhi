@@ -28,6 +28,9 @@ namespace Game7
             }
         }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() { inst = null; cache.Clear(); textMat = null; }
+
         void Awake()
         {
             inst = this;

@@ -23,9 +23,20 @@ namespace Game7
             return a;
         }
 
+        // The Mixed Reality template turns off "domain reload" for faster Play mode, so static
+        // fields survive between Play sessions. Reset them every time Play starts.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics()
+        {
+            foreach (InputAction a in new[] { play, speed, next, prev, restart, diorama, help, move, turn })
+                if (a != null) { a.Disable(); a.Dispose(); }
+            play = speed = next = prev = restart = diorama = help = move = turn = null;
+            ready = false;
+        }
+
         static void Init()
         {
-            if (ready) return;
+            if (ready && play != null && play.enabled) return;
             ready = true;
             play = Btn("Play", "<XRController>{RightHand}/{PrimaryButton}", "<Keyboard>/space");
             speed = Btn("Speed", "<XRController>{RightHand}/{SecondaryButton}", "<Keyboard>/c");
