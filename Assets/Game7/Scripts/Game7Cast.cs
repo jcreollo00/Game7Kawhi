@@ -12,12 +12,27 @@ namespace Game7
     {
         public List<PlayerSpec> players = new List<PlayerSpec>();
 
+        [Header("Motion-capture clips (Humanoid, optional)")]
+        [Tooltip("Played on Kawhi during his Celebrate windows.")]
+        public AnimationClip shooterCelebrateClip;
+        [Tooltip("Played on Raptors with even jersey numbers when they celebrate.")]
+        public AnimationClip teamCelebrateClipA;
+        [Tooltip("Played on Raptors with odd jersey numbers when they celebrate.")]
+        public AnimationClip teamCelebrateClipB;
+        [Tooltip("Optional: a Mixamo 'Sad Walk' (tick 'In Place' when downloading). Without it the 76ers use the built-in dejected walk.")]
+        public AnimationClip sadWalkClip;
+
+        public static Game7Cast I;
         [NonSerialized] public List<PlayerFigure> figures = new List<PlayerFigure>();
         [NonSerialized] public PlayerFigure shooter;
         [NonSerialized] public PlayerFigure inbounder;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() { I = null; }
+
         void Awake()
         {
+            I = this;
             if (players == null || players.Count == 0) LoadDefaults();
             foreach (PlayerSpec spec in players)
             {
@@ -34,7 +49,17 @@ namespace Game7
         [ContextMenu("Reset to Game 7 defaults")]
         public void LoadDefaults()
         {
+            // keep the character models already assigned to each player
+            var models = new Dictionary<string, GameObject>();
+            if (players != null)
+                foreach (PlayerSpec p in players)
+                    if (p != null && p.modelOverride != null) models[p.displayName] = p.modelOverride;
             players = Game7Data.DefaultPlayers();
+            foreach (PlayerSpec p in players)
+            {
+                GameObject m;
+                if (models.TryGetValue(p.displayName, out m)) p.modelOverride = m;
+            }
         }
 
         void OnDrawGizmosSelected()

@@ -66,7 +66,7 @@ namespace Game7
             for (int i = 0; i < 10; i++)
             {
                 bool upper = i >= 6;
-                ArenaBuilder.Row r = ArenaBuilder.Rows()[upper ? 22 : 6];
+                ArenaBuilder.Row r = ArenaBuilder.Rows()[upper ? ArenaBuilder.UpperRow(8) : ArenaBuilder.LowerRow(8)];
                 var ring = ArenaBuilder.Ring(r.start, r.height + 1.5f, 8);
                 int count = upper ? 4 : 6;
                 int idx = (upper ? i - 6 : i) * ring.Count / count + (upper ? ring.Count / 8 : 0);

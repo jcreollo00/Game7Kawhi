@@ -17,7 +17,7 @@ namespace Game7
         public float tGatherTarget = 3.0f;
         public float tRelease = 3.35f;
         public float gameClockAtCatch = 4.2f;
-        public float endTime = 14f;
+        public float endTime = 20f;
 
         [Header("Experience")]
         [Tooltip("Automatically freeze time when the clock hits 0.0 with the ball in the air.")]

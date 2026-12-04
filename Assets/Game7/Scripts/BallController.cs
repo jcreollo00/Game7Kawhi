@@ -23,6 +23,10 @@ namespace Game7
         public ShotBake bake;
         public int solveSeed = 5;
 
+        [Header("Look")]
+        [Tooltip("Optional basketball model. It is scaled to an official ball (24 cm) and replaces the built-in sphere.")]
+        public GameObject ballModel;
+
         [Header("Dribbling")]
         public float dribblePeriod = 0.6f;
         public float handHeight = 1.0f;
@@ -288,6 +292,27 @@ namespace Game7
             return tex;
         }
 
+        void UseBallModel(GameObject sphere)
+        {
+            GameObject model = Instantiate(ballModel, ballT);
+            model.name = "Ball Model";
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localRotation = Quaternion.identity;
+            model.transform.localScale = Vector3.one;
+            foreach (Collider c in model.GetComponentsInChildren<Collider>()) Destroy(c);
+            Renderer[] rs = model.GetComponentsInChildren<Renderer>();
+            if (rs.Length == 0) { Destroy(model); return; }
+            Bounds bb = rs[0].bounds;
+            foreach (Renderer r in rs) bb.Encapsulate(r.bounds);
+            float size = Mathf.Max(bb.size.x, Mathf.Max(bb.size.y, bb.size.z));
+            if (size > 1e-5f) model.transform.localScale = Vector3.one * (BallPhysics.Radius * 2f / size);
+            bb = rs[0].bounds;
+            foreach (Renderer r in rs) bb.Encapsulate(r.bounds);
+            model.transform.position += ballT.position - bb.center;
+            foreach (Renderer r in rs) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            sphere.GetComponent<Renderer>().enabled = false;
+        }
+
         void MakeVisuals()
         {
             GameObject b = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -301,6 +326,7 @@ namespace Game7
             if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
             m.mainTexture = tex;
             b.GetComponent<Renderer>().sharedMaterial = m;
+            if (ballModel != null) UseBallModel(b);
 
             trail = b.AddComponent<TrailRenderer>();
             trail.time = 0.5f;
