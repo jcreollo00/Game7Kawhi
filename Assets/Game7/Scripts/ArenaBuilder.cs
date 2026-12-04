@@ -160,6 +160,7 @@ namespace Game7
                 }
             }
             TryAddTeleportAreas(floor, bowl[0], bowl[1], venue);
+            ApplyArenaLighting();
         }
 
         // ---------- helpers ----------

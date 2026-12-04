@@ -27,6 +27,37 @@ namespace Game7
         [Tooltip("Show a live broadcast view on the video board (costs a second, small camera render).")]
         public bool liveVideoBoard = true;
 
+        [Header("Arena lighting (bright court, darker bowl)")]
+        [Tooltip("The court spotlights hang ~33 m up and URP lights fall off with distance squared, " +
+                 "so they need a big number to actually light the floor.")]
+        public float courtLightIntensity = 900f;
+        [Range(10f, 90f)] public float courtLightAngle = 58f;
+        [Tooltip("Ambient light at runtime (0 = black). Lower = darker stands and more focus on the court.")]
+        [Range(0f, 1f)] public float ambientBrightness = 0.2f;
+        [Tooltip("Intensity of the scene's main directional light at runtime (it lights the stands as much as the court).")]
+        [Range(0f, 2f)] public float overheadLightIntensity = 0.45f;
+        [Tooltip("Turn off to keep the scene's own lighting settings.")]
+        public bool applyArenaLighting = true;
+
+        /// <summary>Darker bowl, brighter floor. Uses absolute values so it never compounds between Play sessions.</summary>
+        void ApplyArenaLighting()
+        {
+            if (!applyArenaLighting) return;
+            float b = ambientBrightness;
+            if (RenderSettings.ambientMode == AmbientMode.Trilight || RenderSettings.ambientMode == AmbientMode.Flat)
+            {
+                RenderSettings.ambientSkyColor = new Color(b, b, b * 1.1f);
+                RenderSettings.ambientEquatorColor = new Color(b * 0.8f, b * 0.76f, b * 0.76f);
+                RenderSettings.ambientGroundColor = new Color(b * 0.85f, b * 0.62f, b * 0.45f);
+                RenderSettings.ambientLight = RenderSettings.ambientSkyColor;
+            }
+            Light sun = RenderSettings.sun;
+            if (sun == null)
+                foreach (Light l in FindObjectsByType<Light>())
+                    if (l.type == LightType.Directional) { sun = l; break; }
+            if (sun != null) sun.intensity = overheadLightIntensity;
+        }
+
         Camera broadcastCam;
         RenderTexture broadcastRT;
         Vector3 camLook;
@@ -470,9 +501,9 @@ namespace Game7
                     lg.transform.LookAt(lg.transform.parent.TransformPoint(new Vector3(sx * 6f, 0, sz * 2.5f)));
                     Light l = lg.AddComponent<Light>();
                     l.type = LightType.Spot;
-                    l.spotAngle = 62f;
+                    l.spotAngle = courtLightAngle;
                     l.range = 60f;
-                    l.intensity = 2.2f;
+                    l.intensity = courtLightIntensity;
                     l.color = new Color(1f, 0.97f, 0.92f);
                     l.shadows = LightShadows.None;
                     courtLights.Add(l);

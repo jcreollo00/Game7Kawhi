@@ -176,6 +176,11 @@ MonoBehaviour:
   stairs: {r: 0.5, g: 0.5, b: 0.5, a: 1}
   apronWidth: 1.5
   liveVideoBoard: 1
+  courtLightIntensity: 900
+  courtLightAngle: 58
+  ambientBrightness: 0.2
+  overheadLightIntensity: 0.45
+  applyArenaLighting: 1
 --- !u!4 &186109508
 Transform:
   m_ObjectHideFlags: 0
@@ -1037,6 +1042,7 @@ MonoBehaviour:
   distance: 1.5
   below: 0.65
   showHelp: 1
+  hideWhilePlaying: 1
 --- !u!4 &1811052434
 Transform:
   m_ObjectHideFlags: 0

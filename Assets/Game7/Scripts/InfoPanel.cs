@@ -11,6 +11,13 @@ namespace Game7
         public float distance = 1.5f;
         public float below = 0.65f;
         public bool showHelp = true;
+        [Tooltip("Shrink the panel away while the play is running so it doesn't cover the court. " +
+                 "It comes back when paused, at the end, or when a message pops up.")]
+        public bool hideWhilePlaying = true;
+        float vis = 1f;
+        float messageShownAt = -999f;
+        const float LiveMessageSeconds = 2f;   // while the play runs, a message only holds the panel open this long
+        Renderer[] rends;
 
         public static InfoPanel I;
 
@@ -44,6 +51,7 @@ namespace Game7
         {
             message = msg ?? "";
             messageUntil = Time.unscaledTime + seconds;
+            messageShownAt = Time.unscaledTime;
         }
 
         void LateUpdate()
@@ -57,6 +65,21 @@ namespace Game7
 
             Follow();
             UpdateText(d);
+            UpdateVisibility(d);
+        }
+
+        void UpdateVisibility(Game7Director d)
+        {
+            bool live = d != null && !d.Waiting && !d.Paused && !d.Finished;
+            bool hasMessage = !string.IsNullOrEmpty(message) && Time.unscaledTime < messageUntil
+                              && Time.unscaledTime - messageShownAt < LiveMessageSeconds;
+            bool want = !hideWhilePlaying || !live || hasMessage || showHelp;
+            vis = Mathf.MoveTowards(vis, want ? 1f : 0f, Time.unscaledDeltaTime * 4f);
+            float s = vis * vis * (3f - 2f * vis);
+            transform.localScale = Vector3.one * Mathf.Max(0.001f, s);
+            if (rends == null || rends.Length == 0) rends = GetComponentsInChildren<Renderer>(true);
+            bool on = vis > 0.001f;
+            foreach (Renderer r in rends) if (r != null && r.enabled != on) r.enabled = on;
         }
 
         void Follow()

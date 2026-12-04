@@ -35,8 +35,16 @@ namespace Game7.EditorTools
         };
 
         const int DressedFans = 10;          // random outfit combinations from the pack
-        const float TargetTriangles = 800f;  // per baked pose (near fans)
-        const float LowTriangles = 150f;     // per baked pose (far fans)
+        // Old settings (800 / 150 with very aggressive simplification) shredded fans into spikes.
+        // Far fans must stay under CrowdRenderer.maxFarTriangles (350) or they fall back to block fans.
+        const float TargetTriangles = 900f;  // per baked pose (near fans)
+        const float LowTriangles = 250f;     // per baked pose (far fans)
+        // Mixamo characters are very detailed (realistic faces, suits); at 900 triangles they still tear apart.
+        // They get a bigger budget, which also keeps them out of the far rows (over maxFarTriangles).
+        const float RealisticTriangles = 3000f;
+        static float nearTarget = TargetTriangles, lowTarget = LowTriangles;
+        static bool keepTangents = true;   // only fans whose materials use normal maps need tangents
+        static int farLimit = 350;         // CrowdRenderer.maxFarTriangles: heavier "far" meshes are never drawn, so don't store them
         const float FanHeight = 1.72f;
 
         [MenuItem("Game 7/Bake Crowd Characters", false, 21)]
@@ -59,6 +67,7 @@ namespace Game7.EditorTools
                 recolorTex.Clear(); recolorMat.Clear(); readable.Clear();
                 CrowdRenderer crowdForSettings = Object.FindAnyObjectByType<CrowdRenderer>();
                 teamColors = crowdForSettings == null || crowdForSettings.raptorsColors;
+                if (crowdForSettings != null) farLimit = crowdForSettings.maxFarTriangles;
                 library = lib;
                 lib.variants.Clear();
 
@@ -96,6 +105,9 @@ namespace Game7.EditorTools
                         List<(AnimationClip clip, bool seated)> standing = clips.Where(c => !c.seated).ToList();
                         if (standing.Count > 0) mine.Add(standing[i % standing.Count]);
                         mine.AddRange(clips.Where(c => c.seated));
+                        bool realistic = MixamoFans.Any(mp => Path.GetFileNameWithoutExtension(mp) == sources[i].name);
+                        nearTarget = realistic ? RealisticTriangles : TargetTriangles;
+                        lowTarget = realistic ? RealisticTriangles : LowTriangles;
                         CrowdLibrary.Variant v = BakeVariant(sources[i].name, go, mine, lib);
                         if (v != null) lib.variants.Add(v);
                     }
@@ -246,11 +258,12 @@ namespace Game7.EditorTools
                     if (m != null && !mats.Contains(m)) mats.Add(m);
             foreach (Material m in mats) { m.enableInstancing = true; EditorUtility.SetDirty(m); }
 
+            keepTangents = mats.Any(m => m.HasProperty("_BumpMap") && m.GetTexture("_BumpMap") != null);
             CrowdLibrary.Variant v = new CrowdLibrary.Variant { name = name, materials = mats.ToArray() };
             int tris = 0;
             foreach ((AnimationClip clip, bool seated) c in clips)
             {
-                int count = Mathf.Clamp(Mathf.RoundToInt(c.clip.length * 2.5f), 6, 10);
+                int count = Mathf.Clamp(Mathf.RoundToInt(c.clip.length * 2f), 5, 8);   // was 6-10; keeps CrowdLibrary.asset under GitHub's 100 MB limit
                 CrowdLibrary.Anim a = new CrowdLibrary.Anim { name = c.clip.name, seated = c.seated, length = c.clip.length, frames = new Mesh[count], lowFrames = new Mesh[count] };
                 PlayableGraph graph = PlayableGraph.Create("Game7 crowd bake");
                 try
@@ -264,16 +277,25 @@ namespace Game7.EditorTools
                     {
                         cp.SetTime(c.clip.length * f / count);
                         graph.Evaluate(0f);
-                        Mesh m = BakeFrame(go.transform, smrs, mats, TargetTriangles);
+                        Mesh m = BakeFrame(go.transform, smrs, mats, nearTarget);
                         m.name = name + " " + (c.seated ? "Seated" : c.clip.name) + " " + f;
                         AssetDatabase.AddObjectToAsset(m, lib);
                         a.frames[f] = m;
                         if (f % 2 == 0)
                         {
-                            Mesh low = BakeFrame(go.transform, smrs, mats, LowTriangles);
-                            low.name = m.name + " LOW";
-                            AssetDatabase.AddObjectToAsset(low, lib);
-                            a.lowFrames[f] = low;
+                            Mesh low = BakeFrame(go.transform, smrs, mats, lowTarget);
+                            if (TriCount(low) > farLimit)
+                            {
+                                // too heavy for the far rows: the crowd would never draw it, so don't store it
+                                Object.DestroyImmediate(low);
+                                a.lowFrames[f] = m;
+                            }
+                            else
+                            {
+                                low.name = m.name + " LOW";
+                                AssetDatabase.AddObjectToAsset(low, lib);
+                                a.lowFrames[f] = low;
+                            }
                         }
                         else a.lowFrames[f] = a.lowFrames[f - 1];    // far fans animate at half rate (fewer draw calls)
                         tris = Mathf.Max(tris, TriCount(m));
@@ -444,21 +466,26 @@ namespace Game7.EditorTools
             return t;
         }
 
-        /// <summary>Aggressive, repeated simplification (clothing pieces are separate shells, so be loose about borders/seams).</summary>
+        /// <summary>
+        /// Simplification that keeps shapes intact. The old settings grew the vertex link distance every pass
+        /// (up to 2 cm) with aggressiveness up to 17, which welded vertices from different clothing shells
+        /// together and produced spiky, shredded fans. Now the link distance stays tiny (only truly coincident
+        /// vertices are joined), aggressiveness stays moderate, and folded-over triangles are prevented.
+        /// </summary>
         static Mesh Simplify(Mesh source, float targetTris)
         {
             Mesh current = Object.Instantiate(source);
-            for (int pass = 0; pass < 5 && TriCount(current) > targetTris * 1.15f; pass++)
+            for (int pass = 0; pass < 4 && TriCount(current) > targetTris * 1.2f; pass++)
             {
                 SimplificationOptions o = SimplificationOptions.Default;
                 o.PreserveBorderEdges = false;
                 o.PreserveUVSeamEdges = false;
-                o.PreserveUVFoldoverEdges = false;
+                o.PreserveUVFoldoverEdges = true;         // no flipped / stretched triangles
                 o.PreserveSurfaceCurvature = false;
                 o.EnableSmartLink = true;
-                o.VertexLinkDistance = 0.004f * (pass + 1);
-                o.MaxIterationCount = 300;
-                o.Agressiveness = 9 + pass * 2;
+                o.VertexLinkDistance = 0.0015f;           // fixed and tiny: never pull distant vertices together
+                o.MaxIterationCount = 200;
+                o.Agressiveness = 7 + pass;
                 MeshSimplifier s = new MeshSimplifier { SimplificationOptions = o };
                 s.Initialize(current);
                 s.SimplifyMesh(Mathf.Clamp01(targetTris / TriCount(current)));
@@ -466,6 +493,11 @@ namespace Game7.EditorTools
                 Object.DestroyImmediate(current);
                 current = next;
             }
+            // drop vertex data the crowd never uses (smaller asset)
+            if (!keepTangents) current.tangents = null;
+            current.uv2 = null; current.uv3 = null; current.uv4 = null;
+            current.uv5 = null; current.uv6 = null; current.uv7 = null; current.uv8 = null;
+            current.colors32 = null;
             return current;
         }
 
