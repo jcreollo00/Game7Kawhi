@@ -65,6 +65,7 @@ namespace Game7
         public void Init(PlayerSpec s)
         {
             spec = s;
+            BuildDistanceTable();
             if (s.modelOverride != null) BuildHumanoid();
             if (rig == null && s.bodyStyle == BodyStyle.Detailed) BuildDetailed();
             if (rig == null) BuildSimple();
@@ -118,7 +119,69 @@ namespace Game7
         static float Ramp(PoseSpec p, float t)
         {
             if (t < p.t0 || t > p.t1) return 0f;
-            return Mathf.Clamp01(Mathf.Min((t - p.t0) / 0.12f, (p.t1 - t) / 0.12f)) * p.amount;
+            return Smooth01(Mathf.Min((t - p.t0) / 0.15f, (p.t1 - t) / 0.15f)) * p.amount;
+        }
+
+        // ---------- smoothing helpers ----------
+        // Everything here is a pure function of the Director's time T, so slow motion,
+        // bullet time and restart stay exact.
+
+        float[] distTable;                 // distance travelled along the path, sampled every DistStep
+        float distT0;
+        const float DistStep = 1f / 60f;
+        float lastT = float.NaN;
+        bool hasFacing;
+
+        [Tooltip("How quickly players turn to face their target (higher = snappier).")]
+        public float turnRate = 10f;
+
+        static float Smooth01(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
+
+        /// <summary>Smooth 0 -> 1 -> 0 bump over [a, b].</summary>
+        static float Bump(float t, float a, float b)
+        {
+            if (t <= a || t >= b) return 0f;
+            return 0.5f - 0.5f * Mathf.Cos((t - a) / (b - a) * Mathf.PI * 2f);
+        }
+
+        void BuildDistanceTable()
+        {
+            distTable = null;
+            if (spec.path == null || spec.path.Count == 0) return;
+            distT0 = spec.path[0].x;
+            float t1 = spec.path[spec.path.Count - 1].x;
+            int n = Mathf.Max(2, Mathf.CeilToInt((t1 - distT0) / DistStep) + 1);
+            distTable = new float[n];
+            Vector3 prev = EvalPath(spec.path, distT0);
+            for (int i = 1; i < n; i++)
+            {
+                Vector3 cur = EvalPath(spec.path, distT0 + i * DistStep);
+                distTable[i] = distTable[i - 1] + Vector3.Distance(prev, cur);
+                prev = cur;
+            }
+        }
+
+        float DistanceAt(float t)
+        {
+            if (distTable == null) return 0f;
+            float f = (t - distT0) / DistStep;
+            if (f <= 0f) return 0f;
+            int i = Mathf.FloorToInt(f);
+            if (i >= distTable.Length - 1) return distTable[distTable.Length - 1];
+            return Mathf.Lerp(distTable[i], distTable[i + 1], f - i);
+        }
+
+        /// <summary>Knee bend around each jump: load before takeoff, absorb on landing.</summary>
+        float LegBendAt(float t)
+        {
+            float b = 0f;
+            foreach (PoseSpec p in spec.poses)
+            {
+                if (p.kind != PoseKind.Jump || p.t1 <= p.t0) continue;
+                b = Mathf.Max(b, 0.6f * p.amount * Bump(t, p.t0 - 0.24f, p.t0 + 0.04f));
+                b = Mathf.Max(b, 0.5f * p.amount * Bump(t, p.t1 - 0.03f, p.t1 + 0.3f));
+            }
+            return Mathf.Clamp01(b);
         }
 
         // ---------- bodies ----------
@@ -240,11 +303,21 @@ namespace Game7
             if (cam == null && Camera.main != null) cam = Camera.main.transform;
 
             float T = d.T;
+            float dT = float.IsNaN(lastT) ? -1f : T - lastT;
+            lastT = T;
+            bool snap = dT < 0f || dT > 0.3f;          // first frame, restart, or a jump in time
+
             BallController ball = d.Ball;
             Vector3 p = EvalPath(spec.path, T);
-            Vector3 vel = (EvalPath(spec.path, T + 0.06f) - p) / 0.06f;
+            // centred velocity window: no speed pops when crossing path keyframes
+            Vector3 vel = (EvalPath(spec.path, T + 0.1f) - EvalPath(spec.path, T - 0.1f)) / 0.2f;
             vel.y = 0;
             float spd = vel.magnitude;
+
+            // stride phase follows distance travelled, so feet don't slide
+            float stride = Mathf.Max(1.2f, spec.height * 1.15f);   // meters per full stride (two steps)
+            float runPhase = DistanceAt(T) / stride * Mathf.PI * 2f + spec.number;
+            float bend = LegBendAt(T);
 
             float jumpBase = JumpAt(T), jump = jumpBase, arms = 0, crouch = 0, celeb = 0, headDown = 0;
             foreach (PoseSpec ps in spec.poses)
@@ -274,14 +347,22 @@ namespace Game7
             else if (ball != null) dir = ball.LocalPos - p;
             else dir = hoop - p;
             dir.y = 0;
-            if (dir.sqrMagnitude > 1e-4f) transform.localRotation = Quaternion.LookRotation(dir);
+            // ignore targets right on top of us (e.g. the ball in our own hands): that's where facing jitters
+            if (dir.sqrMagnitude > 0.04f || (!hasFacing && dir.sqrMagnitude > 1e-4f))
+            {
+                Quaternion target = Quaternion.LookRotation(dir);
+                if (snap || !hasFacing) transform.localRotation = target;
+                else if (dT > 0f) transform.localRotation = Quaternion.Slerp(transform.localRotation, target, 1f - Mathf.Exp(-turnRate * dT));
+                hasFacing = true;
+            }
 
             float runAmt = Mathf.Clamp01(spd / 3.5f);
             if (rig != null)
             {
                 AthleteRig.Pose pose = new AthleteRig.Pose
                 {
-                    runPhase = T * 9f + spec.number,
+                    runPhase = runPhase,
+                    bend = bend,
                     runAmount = runAmt * (1f - crouch),
                     crouch = crouch,
                     armsUp = arms,
@@ -294,15 +375,16 @@ namespace Game7
             }
             else
             {
-                float swing = Mathf.Sin(T * 9f + spec.number) * runAmt * 38f * (1f - crouch);
+                float swing = Mathf.Sin(runPhase) * runAmt * 38f * (1f - crouch);
                 legL.localRotation = Quaternion.Euler(swing, 0, 0);
                 legR.localRotation = Quaternion.Euler(-swing, 0, 0);
-                float drop = crouch * 0.42f * hipH;
+                float bob = runAmt * (1f - crouch) * 0.04f * hipH * (0.5f + 0.5f * Mathf.Cos(2f * runPhase));
+                float drop = crouch * 0.42f * hipH + bend * 0.2f * hipH + bob;
                 hips.localPosition = new Vector3(0, hipH - drop, 0);
                 float legScale = (hipH - drop) / hipH;
                 legL.localScale = legR.localScale = new Vector3(1, legScale, 1);
-                torso.localRotation = Quaternion.Euler(crouch * 30f + headDown * 12f, 0, 0);
-                head.localRotation = Quaternion.Euler(headDown * 25f - crouch * 20f, 0, 0);
+                torso.localRotation = Quaternion.Euler(crouch * 30f + headDown * 12f + bend * 12f + runAmt * 6f, 0, 0);
+                head.localRotation = Quaternion.Euler(headDown * 25f - crouch * 20f - bend * 10f - runAmt * 5f, 0, 0);
                 float armsW = Mathf.Max(arms, celeb);
                 float armSwing = -swing * 0.8f;
                 float wave = celeb > 0f ? Mathf.Sin(T * 10f) * 15f * celeb : 0f;

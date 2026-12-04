@@ -82,6 +82,7 @@ namespace Game7
             public float runPhase, runAmount;      // stride phase (radians) and 0..1 intensity
             public float crouch, armsUp, celebrate, headDown, airborne;
             public float wave;                     // celebration arm wave
+            public float bend;                     // knee bend only (jump load / landing), arms untouched
         }
 
         static Vector3 Pitch(Vector3 v, float deg) { return Quaternion.AngleAxis(deg, Vector3.right) * v; }
@@ -93,15 +94,17 @@ namespace Game7
             float s = p.runAmount;
 
             // hips height: crouch drops them; bent legs keep the feet under the body
-            float drop = p.crouch * 0.33f * L + s * 0.03f * L;
+            // running bob: hips lowest when a foot passes under the body (twice per stride)
+            float bob = s * 0.04f * L * (0.5f + 0.5f * Mathf.Cos(2f * p.runPhase));
+            float drop = p.crouch * 0.33f * L + bob + p.bend * 0.18f * L;
             float a = Mathf.Acos(Mathf.Clamp((L - drop) / L, -1f, 1f)) * Mathf.Rad2Deg;
             SetHipDrop(drop, 0f);
 
             // torso
-            float lean = p.crouch * 28f + p.headDown * 10f + s * 8f - p.armsUp * 4f;
+            float lean = p.crouch * 28f + p.headDown * 10f + s * 8f - p.armsUp * 4f + p.bend * 12f;
             if (spine != null && chest != null) { Bend(spine, lean * 0.55f); Bend(chest, lean); }
             else if (spine != null) Bend(spine, lean);
-            if (head != null) Bend(head, lean + p.headDown * 28f - p.crouch * 30f);
+            if (head != null) Bend(head, lean + p.headDown * 28f - p.crouch * 30f - p.bend * 12f);
 
             // legs
             for (int side = -1; side <= 1; side += 2)
