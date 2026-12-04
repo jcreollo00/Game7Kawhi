@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 
 namespace Game7
 {
     public enum Team { Toronto, Philadelphia }
-    public enum PoseKind { Jump, ArmsUp, Crouch, Celebrate, HeadDown }
+    // new kinds are appended so poses already saved in the scene keep their meaning
+    public enum PoseKind { Jump, ArmsUp, Crouch, Celebrate, HeadDown, Squat, Roar, Mob, HandsOnHead, CoverFace, HandsOnHips }
     public enum BodyStyle { Detailed, Simple }
 
     [Serializable]
@@ -62,12 +65,30 @@ namespace Game7
         Transform hips, torso, head, legL, legR, armL, armR;
         float hipH;
 
+        // humanoid models: optional motion-capture layer (celebrations, sad walk) blended over the procedural pose
+        Animator anim;
+        Transform[] humanBones;
+        Quaternion[] humanRest, clipRot, procRot;
+        bool[] isLegBone;
+        Vector3 hipsRestLocal, clipHips;
+        PlayableGraph graph;
+        AnimationClipPlayable[] clipPlayables;
+        AnimationClip[] clips;            // 0 = celebrate, 1 = sad walk
+        AnimationMixerPlayable mixer;
+        bool clipsReady;
+
+        // stride phase follows distance travelled, so walking and running both look right at any speed
+        float[] phaseTable;
+        float phaseT0;
+        const float PhaseDt = 0.02f;
+
         public void Init(PlayerSpec s)
         {
             spec = s;
             if (s.modelOverride != null) BuildHumanoid();
             if (rig == null && s.bodyStyle == BodyStyle.Detailed) BuildDetailed();
             if (rig == null) BuildSimple();
+            BuildPhaseTable();
             labelT = Game7Assets.Text(transform, spec.displayName + "  #" + spec.number, new Vector3(0, spec.height + 0.35f, 0), 0.14f,
                 new Color(1f, 0.92f, 0.5f)).transform;
             labelT.gameObject.SetActive(false);
@@ -118,7 +139,10 @@ namespace Game7
         static float Ramp(PoseSpec p, float t)
         {
             if (t < p.t0 || t > p.t1) return 0f;
-            return Mathf.Clamp01(Mathf.Min((t - p.t0) / 0.12f, (p.t1 - t) / 0.12f)) * p.amount;
+            // longer windows ease in/out more gently (a squat or a walk-off shouldn't snap)
+            float fade = Mathf.Clamp((p.t1 - p.t0) * 0.2f, 0.12f, 0.35f);
+            float u = Mathf.Clamp01(Mathf.Min((t - p.t0) / fade, (p.t1 - t) / fade));
+            return u * u * (3f - 2f * u) * p.amount;
         }
 
         // ---------- bodies ----------
@@ -168,12 +192,120 @@ namespace Game7
             }
             Transform headBone = anim.GetBoneTransform(HumanBodyBones.Head);
             float headY = headBone != null ? transform.InverseTransformPoint(headBone.position).y : 0f;
-            if (headY > 0.1f) model.transform.localScale *= (spec.height * 0.9f) / headY;   // head bone sits ~90% of standing height
+            // head bone sits ~90% of standing height (works for models exported in cm or m)
+            if (headY > 1e-5f) model.transform.localScale *= (spec.height * 0.9f) / headY;
+            foreach (SkinnedMeshRenderer smr in model.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                // re-fit the culling box to the scaled body so players don't pop out at screen edges
+                smr.updateWhenOffscreen = false;
+                Transform rootBone = smr.rootBone != null ? smr.rootBone : smr.transform;
+                Vector3 c = rootBone.InverseTransformPoint(transform.position + Vector3.up * spec.height * 0.5f);
+                Vector3 sz = rootBone.InverseTransformVector(new Vector3(1.6f, spec.height * 1.4f, 1.6f));
+                smr.localBounds = new Bounds(c, new Vector3(Mathf.Abs(sz.x), Mathf.Abs(sz.y), Mathf.Abs(sz.z)));
+            }
             AthleteRig r = AthleteRig.FromHumanoid(model.transform, anim);
             if (r == null) { Destroy(model); return; }
             anim.enabled = false;
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             foreach (Collider c in model.GetComponentsInChildren<Collider>()) Destroy(c);
             rig = r;
+            this.anim = anim;
+
+            // remember the rest pose of every humanoid bone (fingers, neck, shoulders...) for the clip layer
+            List<Transform> bones = new List<Transform>();
+            List<bool> legs = new List<bool>();
+            for (int b = 0; b < (int)HumanBodyBones.LastBone; b++)
+            {
+                HumanBodyBones hb = (HumanBodyBones)b;
+                Transform t = anim.GetBoneTransform(hb);
+                if (t == null || bones.Contains(t)) continue;
+                bones.Add(t);
+                legs.Add(hb == HumanBodyBones.Hips || hb.ToString().Contains("Leg") || hb.ToString().Contains("Foot") || hb.ToString().Contains("Toes"));
+            }
+            humanBones = bones.ToArray();
+            isLegBone = legs.ToArray();
+            humanRest = new Quaternion[humanBones.Length];
+            clipRot = new Quaternion[humanBones.Length];
+            procRot = new Quaternion[humanBones.Length];
+            for (int i = 0; i < humanBones.Length; i++) humanRest[i] = humanBones[i].localRotation;
+            hipsRestLocal = r.hips.localPosition;
+        }
+
+        void OnDestroy()
+        {
+            if (graph.IsValid()) graph.Destroy();
+        }
+
+        // ---------- clip layer ----------
+        void SetupClips()
+        {
+            clipsReady = true;
+            Game7Cast cast = Game7Cast.I;
+            if (anim == null || cast == null) return;
+            AnimationClip celebrate = null, sad = null;
+            if (spec.team == Team.Toronto)
+                celebrate = spec.isShooter ? cast.shooterCelebrateClip : (spec.number % 2 == 0 ? cast.teamCelebrateClipA : cast.teamCelebrateClipB);
+            else sad = cast.sadWalkClip;
+            if (celebrate == null && sad == null) return;
+
+            clips = new[] { celebrate, sad };
+            graph = PlayableGraph.Create(spec.displayName + " clips");
+            graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            AnimationPlayableOutput output = AnimationPlayableOutput.Create(graph, "pose", anim);
+            mixer = AnimationMixerPlayable.Create(graph, clips.Length);
+            output.SetSourcePlayable(mixer);
+            clipPlayables = new AnimationClipPlayable[clips.Length];
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i] == null) continue;
+                clipPlayables[i] = AnimationClipPlayable.Create(graph, clips[i]);
+                clipPlayables[i].SetApplyFootIK(true);
+                graph.Connect(clipPlayables[i], 0, mixer, i);
+            }
+        }
+
+        /// <summary>Samples clip `which` at `time` into clipRot/clipHips. Returns false if there is no such clip.</summary>
+        bool SampleClip(int which, float time)
+        {
+            if (clips == null || clips[which] == null) return false;
+            for (int i = 0; i < clips.Length; i++)
+                if (clips[i] != null) mixer.SetInputWeight(i, i == which ? 1f : 0f);
+            float len = Mathf.Max(0.05f, clips[which].length);
+            clipPlayables[which].SetTime(Mathf.Repeat(time, len));
+            if (!anim.enabled) anim.enabled = true;
+            graph.Evaluate(0f);
+            for (int i = 0; i < humanBones.Length; i++) clipRot[i] = humanBones[i].localRotation;
+            clipHips = rig.hips.localPosition;
+            return true;
+        }
+
+        void BuildPhaseTable()
+        {
+            float tMin = Mathf.Min(-4f, spec.path.Count > 0 ? spec.path[0].x - 1f : -4f);
+            float tMax = Mathf.Max(30f, spec.path.Count > 0 ? spec.path[spec.path.Count - 1].x + 2f : 30f);
+            int n = Mathf.CeilToInt((tMax - tMin) / PhaseDt) + 1;
+            phaseTable = new float[n];
+            phaseT0 = tMin;
+            Vector3 prev = EvalPath(spec.path, tMin);
+            float ph = 0f;
+            for (int i = 1; i < n; i++)
+            {
+                Vector3 p = EvalPath(spec.path, tMin + i * PhaseDt);
+                float d = Vector3.Distance(p, prev);
+                float v = d / PhaseDt;
+                // radians per metre: ~1.4 m strides when walking, ~2.7 m when sprinting
+                ph += d * Mathf.Lerp(4.5f, 2.3f, Mathf.Clamp01((v - 1.5f) / 3f));
+                phaseTable[i] = ph;
+                prev = p;
+            }
+        }
+
+        float PhaseAt(float t)
+        {
+            float x = (t - phaseT0) / PhaseDt;
+            int i = Mathf.Clamp(Mathf.FloorToInt(x), 0, phaseTable.Length - 2);
+            return Mathf.Lerp(phaseTable[i], phaseTable[i + 1], Mathf.Clamp01(x - i));
         }
 
         Transform Node(string n, Transform parent, Vector3 pos)
@@ -247,6 +379,8 @@ namespace Game7
             float spd = vel.magnitude;
 
             float jumpBase = JumpAt(T), jump = jumpBase, arms = 0, crouch = 0, celeb = 0, headDown = 0;
+            float squat = 0, roar = 0, mob = 0, onHead = 0, face = 0, onHips = 0;
+            float celebStart = 0f;
             foreach (PoseSpec ps in spec.poses)
             {
                 float w = Ramp(ps, T);
@@ -254,12 +388,30 @@ namespace Game7
                 {
                     case PoseKind.ArmsUp: arms = Mathf.Max(arms, w); break;
                     case PoseKind.Crouch: crouch = Mathf.Max(crouch, w); break;
-                    case PoseKind.Celebrate: celeb = Mathf.Max(celeb, w); break;
+                    case PoseKind.Celebrate: if (w > celeb) celebStart = ps.t0; celeb = Mathf.Max(celeb, w); break;
                     case PoseKind.HeadDown: headDown = Mathf.Max(headDown, w); break;
+                    case PoseKind.Squat: squat = Mathf.Max(squat, w); break;
+                    case PoseKind.Roar: roar = Mathf.Max(roar, w); break;
+                    case PoseKind.Mob: mob = Mathf.Max(mob, w); break;
+                    case PoseKind.HandsOnHead: onHead = Mathf.Max(onHead, w); break;
+                    case PoseKind.CoverFace: face = Mathf.Max(face, w); break;
+                    case PoseKind.HandsOnHips: onHips = Mathf.Max(onHips, w); break;
                 }
             }
+
+            float runAmt = Mathf.Clamp01((spd - 1.8f) / 2.5f);
+            float walkAmt = Mathf.Clamp01(spd / 0.9f) * (1f - runAmt);
+            float still = 1f - Mathf.Max(crouch, squat);
+            runAmt *= still; walkAmt *= still;
+
+            if (!clipsReady) SetupClips();
+            bool celebClip = clips != null && clips[0] != null && celeb > 0.001f;
+            bool sadClip = clips != null && clips.Length > 1 && clips[1] != null && headDown > 0.001f && walkAmt > 0.05f;
+
+            // bouncing: celebrations hop on their own; the mob jumps up and down together
             float hop = 0f;
-            if (celeb > 0f) hop = celeb * Mathf.Abs(Mathf.Sin(T * 6.5f + spec.number)) * 0.28f;
+            if (celeb > 0f) hop = celeb * Mathf.Abs(Mathf.Sin(T * 6.5f + spec.number)) * 0.28f * (celebClip ? 0.25f : 1f);
+            if (mob > 0f) hop = Mathf.Max(hop, mob * Mathf.Abs(Mathf.Sin(T * 7.5f + spec.number * 0.7f)) * 0.22f);
             jump += hop;
 
             transform.localPosition = p + Vector3.up * jump;
@@ -268,33 +420,75 @@ namespace Game7
             Vector3 dir;
             bool holder = ball != null && ball.HolderIs(this, T);
             Vector3 hoop = ArenaBuilder.ShotHoop;
+            PlayerFigure star = Game7Cast.I != null ? Game7Cast.I.shooter : null;
+            bool afterMake = ball != null && T > ball.tMake + 0.2f;
             if (holder && T < ball.GatherTime && spd > 0.4f) dir = vel;
             else if (holder) dir = hoop - p;
-            else if (headDown > 0.3f && spd > 0.5f) dir = vel;
+            else if (mob > 0.2f && star != null && star != this) dir = star.transform.localPosition - p;
+            else if (roar > 0.2f) dir = new Vector3(4f, 0f, 0f) - p;                       // roars back toward the court
+            else if (spd > 0.5f && (headDown > 0.3f || afterMake)) dir = vel;
+            else if (afterMake && spec.team == Team.Toronto && star != null && star != this) dir = star.transform.localPosition - p;
             else if (ball != null) dir = ball.LocalPos - p;
             else dir = hoop - p;
             dir.y = 0;
-            if (dir.sqrMagnitude > 1e-4f) transform.localRotation = Quaternion.LookRotation(dir);
+            if (dir.sqrMagnitude > 1e-4f)
+            {
+                Quaternion want = Quaternion.LookRotation(dir);
+                // turn smoothly instead of snapping (fast while the play is live, slower when walking around after)
+                float rate = afterMake ? 6f : 18f;
+                float k = d.Speed > 0f ? 1f - Mathf.Exp(-rate * Time.deltaTime * Mathf.Max(0.25f, d.Speed)) : 1f;
+                if (d.Paused || d.Waiting) k = 1f;
+                transform.localRotation = Quaternion.Slerp(transform.localRotation, want, k);
+            }
 
-            float runAmt = Mathf.Clamp01(spd / 3.5f);
             if (rig != null)
             {
+                float phase = PhaseAt(T) + spec.number;
                 AthleteRig.Pose pose = new AthleteRig.Pose
                 {
-                    runPhase = T * 9f + spec.number,
-                    runAmount = runAmt * (1f - crouch),
+                    runPhase = phase,
+                    runAmount = runAmt,
+                    walk = walkAmt,
                     crouch = crouch,
                     armsUp = arms,
-                    celebrate = celeb,
+                    celebrate = celeb * (1f - mob),
                     headDown = headDown,
+                    slump = headDown * 0.9f,
                     airborne = Mathf.Clamp01(jumpBase * 4f + hop * 2f),
-                    wave = Mathf.Sin(T * 10f) * 20f
+                    wave = Mathf.Sin(T * 10f) * 20f,
+                    squat = squat,
+                    roar = roar,
+                    hug = mob,
+                    handsOnHead = onHead,
+                    coverFace = face,
+                    handsOnHips = onHips,
                 };
+
+                // motion-capture layer (humanoid models only): sample the clip, then blend it over the procedural pose
+                float clipW = 0f;
+                if (celebClip && SampleClip(0, T - celebStart + spec.number * 0.37f)) clipW = celeb * (1f - mob) * (1f - roar);
+                else if (sadClip && SampleClip(1, phase / (2f * Mathf.PI) * clips[1].length)) clipW = headDown * walkAmt * (1f - face) * (1f - onHead);
+                else if (anim != null && anim.enabled) anim.enabled = false;
+
+                if (humanBones != null)
+                    for (int i = 0; i < humanBones.Length; i++) humanBones[i].localRotation = humanRest[i];
                 rig.Apply(pose);
+                if (clipW > 0.001f && humanBones != null)
+                {
+                    for (int i = 0; i < humanBones.Length; i++) procRot[i] = humanBones[i].localRotation;
+                    // while walking, the legs keep the procedural stride so the feet don't slide
+                    float legW = clipW * (1f - Mathf.Max(walkAmt, runAmt));
+                    if (sadClip && !celebClip) legW = clipW;      // the sad-walk clip is the stride itself
+                    for (int i = 0; i < humanBones.Length; i++)
+                        humanBones[i].localRotation = Quaternion.Slerp(procRot[i], clipRot[i], isLegBone[i] ? legW : clipW);
+                    rig.hips.localPosition = Vector3.Lerp(rig.hips.localPosition, clipHips, legW);
+                }
             }
             else
             {
-                float swing = Mathf.Sin(T * 9f + spec.number) * runAmt * 38f * (1f - crouch);
+                crouch = Mathf.Max(crouch, squat);
+                arms = Mathf.Max(arms, Mathf.Max(onHead, roar * 0.5f));
+                float swing = Mathf.Sin(PhaseAt(T) + spec.number) * Mathf.Max(runAmt, walkAmt * 0.6f) * 38f * (1f - crouch);
                 legL.localRotation = Quaternion.Euler(swing, 0, 0);
                 legR.localRotation = Quaternion.Euler(-swing, 0, 0);
                 float drop = crouch * 0.42f * hipH;

@@ -79,68 +79,97 @@ namespace Game7
         // ------------------------------------------------------------------
         public struct Pose
         {
-            public float runPhase, runAmount;      // stride phase (radians) and 0..1 intensity
+            public float runPhase, runAmount;      // stride phase (radians) and 0..1 running intensity
+            public float walk;                     // 0..1 walking intensity (shorter, softer stride)
             public float crouch, armsUp, celebrate, headDown, airborne;
             public float wave;                     // celebration arm wave
+            public float squat;                    // deep squat, hands on knees, eyes up on the rim
+            public float roar;                     // chest out, elbows flexed, head back
+            public float hug;                      // arms wrapped forward around a teammate
+            public float handsOnHead, coverFace, handsOnHips;
+            public float slump;                    // dejected shoulders (on top of headDown)
         }
 
         static Vector3 Pitch(Vector3 v, float deg) { return Quaternion.AngleAxis(deg, Vector3.right) * v; }
+        static Vector3 N(float x, float y, float z) { return new Vector3(x, y, z).normalized; }
 
         /// <summary>Applies the full-body pose. Shared by every body type.</summary>
         public void Apply(Pose p)
         {
-            float L = Mathf.Max(0.1f, legLength);
-            float s = p.runAmount;
+            float L = Mathf.Max(1e-4f, legLength);   // some rigs (Doom) are in centimetre-scale units
+            float s = p.runAmount, w = p.walk;
 
-            // hips height: crouch drops them; bent legs keep the feet under the body
-            float drop = p.crouch * 0.33f * L + s * 0.03f * L;
+            // hips height: crouch / squat drop them; bent legs keep the feet under the body
+            float drop = p.crouch * 0.33f * L + p.squat * 0.52f * L + s * 0.03f * L + w * 0.012f * L
+                       + p.roar * 0.07f * L + p.hug * 0.04f * L;
+            drop = Mathf.Min(drop, 0.6f * L);
             float a = Mathf.Acos(Mathf.Clamp((L - drop) / L, -1f, 1f)) * Mathf.Rad2Deg;
-            SetHipDrop(drop, 0f);
+            SetHipDrop(drop, -p.squat * 0.1f * L);
 
             // torso
-            float lean = p.crouch * 28f + p.headDown * 10f + s * 8f - p.armsUp * 4f;
+            float lean = p.crouch * 28f + p.squat * 38f + p.headDown * 10f + p.slump * 14f + s * 8f + w * 2f
+                       - p.armsUp * 4f - p.roar * 10f + p.hug * 14f + p.coverFace * 12f;
             if (spine != null && chest != null) { Bend(spine, lean * 0.55f); Bend(chest, lean); }
             else if (spine != null) Bend(spine, lean);
-            if (head != null) Bend(head, lean + p.headDown * 28f - p.crouch * 30f);
+            float headPitch = lean + p.headDown * 28f + p.slump * 8f - p.crouch * 30f - p.squat * 58f - p.roar * 30f;
+            if (head != null) Bend(head, headPitch);
 
-            // legs
+            // legs: running stride, walking stride, crouches
             for (int side = -1; side <= 1; side += 2)
             {
                 Transform up = side < 0 ? upperLegL : upperLegR;
                 Transform lo = side < 0 ? lowerLegL : lowerLegR;
                 Transform ft = side < 0 ? footL : footR;
                 float ph = p.runPhase + (side < 0 ? 0f : Mathf.PI);
-                float swing = Mathf.Sin(ph) * 38f * s;
-                float knee = (15f + 55f * Mathf.Max(0f, Mathf.Sin(ph + 1.3f))) * s;
+                float lift = Mathf.Max(0f, Mathf.Sin(ph + 1.3f));
+                float swing = Mathf.Sin(ph) * (38f * s + 22f * w);
+                float knee = (15f + 55f * lift) * s + (3f + 32f * lift) * w;
                 float thigh = a + swing + p.airborne * 14f;
                 float shin = thigh - (2f * a) - knee - p.airborne * 30f;
-                Aim(up, new Vector3(side * 0.04f, -Mathf.Cos(thigh * Mathf.Deg2Rad), Mathf.Sin(thigh * Mathf.Deg2Rad)));
-                Aim(lo, new Vector3(0f, -Mathf.Cos(shin * Mathf.Deg2Rad), Mathf.Sin(shin * Mathf.Deg2Rad)));
+                float spread = 0.04f + p.squat * 0.22f + p.roar * 0.12f;   // knees out in a squat / wide roar stance
+                Aim(up, new Vector3(side * spread, -Mathf.Cos(thigh * Mathf.Deg2Rad), Mathf.Sin(thigh * Mathf.Deg2Rad)));
+                Aim(lo, new Vector3(side * spread * 0.3f, -Mathf.Cos(shin * Mathf.Deg2Rad), Mathf.Sin(shin * Mathf.Deg2Rad)));
                 Restore(ft);
             }
 
-            // arms: hang/run -> crouch (hands on knees) -> shoot/contest -> celebrate
+            // arms, layered: hang/run/walk -> crouch -> squat -> contest -> celebrate -> roar -> hug
+            //                -> hands on hips -> hands on head -> hands over face
             for (int side = -1; side <= 1; side += 2)
             {
                 Transform up = side < 0 ? upperArmL : upperArmR;
                 Transform lo = side < 0 ? lowerArmL : lowerArmR;
                 float ph = p.runPhase + (side < 0 ? Mathf.PI : 0f);
-                float swing = Mathf.Sin(ph) * 32f * s;
+                float swing = Mathf.Sin(ph) * (32f * s + 13f * w);
 
-                Vector3 u = Pitch(new Vector3(side * 0.2f, -1f, 0f).normalized, -swing);
-                Vector3 f = Pitch(u, -(15f + 70f * s));
+                Vector3 u = Pitch(N(side * (0.2f - p.slump * 0.1f), -1f, p.slump * 0.15f), -swing);
+                Vector3 f = Pitch(u, -(15f + 70f * s + 8f * w));
 
-                Vector3 uC = new Vector3(side * 0.25f, -0.55f, 0.8f).normalized;
-                Vector3 fC = new Vector3(side * 0.05f, -0.9f, 0.45f).normalized;
-                u = Vector3.Slerp(u, uC, p.crouch); f = Vector3.Slerp(f, fC, p.crouch);
+                u = Vector3.Slerp(u, N(side * 0.25f, -0.55f, 0.8f), p.crouch);
+                f = Vector3.Slerp(f, N(side * 0.05f, -0.9f, 0.45f), p.crouch);
 
-                Vector3 uU = new Vector3(side * 0.18f, 0.95f, 0.28f).normalized;
-                Vector3 fU = new Vector3(side * 0.04f, 1f, 0.18f).normalized;
-                u = Vector3.Slerp(u, uU, p.armsUp); f = Vector3.Slerp(f, fU, p.armsUp);
+                u = Vector3.Slerp(u, N(side * 0.22f, -0.62f, 0.75f), p.squat);      // forearms resting on the knees
+                f = Vector3.Slerp(f, N(side * 0.02f, -0.55f, 0.83f), p.squat);
 
-                Vector3 uW = new Vector3(side * 0.65f, 0.75f, 0.1f).normalized;
-                Vector3 fW = Pitch(new Vector3(side * 0.3f, 0.95f, 0f).normalized, p.wave * side);
-                u = Vector3.Slerp(u, uW, p.celebrate); f = Vector3.Slerp(f, fW, p.celebrate);
+                u = Vector3.Slerp(u, N(side * 0.18f, 0.95f, 0.28f), p.armsUp);
+                f = Vector3.Slerp(f, N(side * 0.04f, 1f, 0.18f), p.armsUp);
+
+                u = Vector3.Slerp(u, N(side * 0.65f, 0.75f, 0.1f), p.celebrate);
+                f = Vector3.Slerp(f, Pitch(N(side * 0.3f, 0.95f, 0f), p.wave * side), p.celebrate);
+
+                u = Vector3.Slerp(u, N(side * 0.85f, -0.42f, 0.3f), p.roar);         // elbows out and down, fists clenched up
+                f = Vector3.Slerp(f, N(side * 0.12f, 0.62f, 0.78f), p.roar);
+
+                u = Vector3.Slerp(u, N(side * 0.38f, 0.1f, 0.92f), p.hug);
+                f = Vector3.Slerp(f, N(-side * 0.72f, 0.12f, 0.68f), p.hug);
+
+                u = Vector3.Slerp(u, N(side * 0.62f, -0.78f, -0.06f), p.handsOnHips);
+                f = Vector3.Slerp(f, N(-side * 0.6f, -0.72f, 0.22f), p.handsOnHips);
+
+                u = Vector3.Slerp(u, N(side * 0.85f, 0.5f, 0.18f), p.handsOnHead);
+                f = Vector3.Slerp(f, N(-side * 0.9f, 0.38f, 0.08f), p.handsOnHead);
+
+                u = Vector3.Slerp(u, N(side * 0.22f, -0.55f, 0.8f), p.coverFace);
+                f = Vector3.Slerp(f, N(-side * 0.25f, 0.92f, 0.28f), p.coverFace);
 
                 Aim(up, u);
                 Aim(lo, f);

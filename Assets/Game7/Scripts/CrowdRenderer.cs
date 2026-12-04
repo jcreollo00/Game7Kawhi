@@ -29,6 +29,10 @@ namespace Game7
         public Mesh fanMesh;
         [Tooltip("One material per submesh of Fan Mesh. Leave empty to use the shirt/skin colors below.")]
         public Material[] fanMaterials;
+        [Tooltip("Dress everyone (block fans now, animated fans when baked) in Raptors red / white / black.")]
+        public bool raptorsColors = true;
+        [Tooltip("Color the block fans like the baked characters so the whole crowd matches (used when Raptors Colors is off).")]
+        public bool matchCharacterColors = true;
         public Color[] shirtColors =
         {
             new Color(0.78f, 0.07f, 0.12f), new Color(0.78f, 0.07f, 0.12f), new Color(0.08f, 0.08f, 0.09f),
@@ -39,9 +43,41 @@ namespace Game7
             new Color(0.86f, 0.70f, 0.58f), new Color(0.62f, 0.45f, 0.33f), new Color(0.40f, 0.27f, 0.19f)
         };
 
-        [Header("Animated fans (optional)")]
+        [Header("Baked animated characters (Game 7 > Bake Crowd Characters)")]
+        public CrowdLibrary characters;
+        [Tooltip("Animated characters fill the 100 level and the 200 club level (up to the suites). " +
+                 "This caps how many; lower it if the Quest frame rate drops.")]
+        public int maxCharacterFans = 6000;
+        [Tooltip("The closest fans use the detailed mesh; everyone else uses a very low-poly copy.")]
+        public int detailedFans = 600;
+        public bool charactersInClubLevel = true;
+        [Tooltip("Far fans only use characters whose low-poly mesh is at most this many triangles.")]
+        public int maxFarTriangles = 600;
+        [Range(0f, 1f)] public float seatedShare = 0.35f;
+
+        [Header("Skinned animated fans (expensive, optional)")]
         public GameObject[] fanPrefabs;
-        public int maxPrefabFans = 250;
+        public int maxPrefabFans = 0;
+
+        class CharGroup
+        {
+            public Mesh[] frames;
+            public Material[] mats;
+            public float length;
+            public bool seated, halfRate;
+            public readonly List<Matrix4x4> list = new List<Matrix4x4>();
+            public readonly List<float> phase = new List<float>(), speed = new List<float>(), amp = new List<float>();
+            public Matrix4x4[] bases;
+            public float[] ph, sp, am;
+            public Matrix4x4[][] buf;
+            public int[] cnt;
+        }
+        List<CharGroup> charGroups = new List<CharGroup>();
+        float charClock, lastAnimTime;
+        Matrix4x4[] chunkTmp = new Matrix4x4[1023];
+        /// <summary>Character fans render on this layer so the scoreboard's broadcast camera can skip them.</summary>
+        public const int CharacterLayer = 2;
+        public int CharacterCount { get; private set; }
 
         class Group
         {
@@ -53,10 +89,22 @@ namespace Game7
             public float[][] phaseChunks, ampChunks;
         }
 
-        struct Seat { public Vector3 pos, fwd; public float heightScale, courtDist; }
+        struct Seat { public Vector3 pos, fwd; public float heightScale, courtDist; public bool upper; }
 
         Mesh person;
         Group[] groups;
+        bool teamPick;
+        int skinCount = 1;
+
+        // shirts mostly red, pants mostly black, some white
+        int PickTeamGroup()
+        {
+            double t = rng.NextDouble(), l = rng.NextDouble();
+            int top = t < 0.5 ? 0 : (t < 0.8 ? 1 : 2);
+            int leg = l < 0.6 ? 1 : (l < 0.8 ? 0 : 2);
+            int sk = rng.Next(skinCount);
+            return (leg * 3 + top) * skinCount + sk;
+        }
         System.Random rng;
         Vector3[] clearPts;
         public int Count { get; private set; }
@@ -67,7 +115,35 @@ namespace Game7
             rng = new System.Random(seed);
             person = fanMesh != null ? fanMesh : MakePerson();
 
-            if (fanMesh != null && fanMaterials != null && fanMaterials.Length > 0)
+            if (raptorsColors && fanMesh == null)
+            {
+                person = MakePerson3();
+                Color red = new Color(0.78f, 0.05f, 0.11f), black = new Color(0.08f, 0.08f, 0.09f), white = new Color(0.92f, 0.92f, 0.92f);
+                Color[] palette = { red, black, white };
+                Color[] skins = { new Color(0.80f, 0.62f, 0.50f), new Color(0.42f, 0.29f, 0.21f) };
+                groups = new Group[3 * 3 * skins.Length];
+                for (int leg = 0; leg < 3; leg++)
+                    for (int top = 0; top < 3; top++)
+                        for (int sk = 0; sk < skins.Length; sk++)
+                            groups[(leg * 3 + top) * skins.Length + sk] = new Group
+                            {
+                                mats = new[] { Game7Assets.Lit(palette[leg], 0.15f), Game7Assets.Lit(palette[top], 0.15f), Game7Assets.Lit(skins[sk], 0.2f) }
+                            };
+                teamPick = true;
+                skinCount = skins.Length;
+            }
+            else if (matchCharacterColors && fanMesh == null && characters != null && characters.variants.Count > 0)
+            {
+                // block fans wear the same colorways as the animated characters (legs / torso / head)
+                person = MakePerson3();
+                groups = new Group[characters.variants.Count];
+                for (int i = 0; i < groups.Length; i++)
+                {
+                    CrowdLibrary.Variant v = characters.variants[i];
+                    groups[i] = new Group { mats = new[] { Game7Assets.Lit(Boost(v.legsColor), 0.15f), Game7Assets.Lit(Boost(v.torsoColor), 0.15f), Game7Assets.Lit(Boost(v.headColor), 0.2f) } };
+                }
+            }
+            else if (fanMesh != null && fanMaterials != null && fanMaterials.Length > 0)
             {
                 foreach (Material m in fanMaterials) if (m != null) m.enableInstancing = true;
                 groups = new[] { new Group { mats = fanMaterials } };
@@ -99,9 +175,9 @@ namespace Game7
                 {
                     if (rows[i].concourse) continue;
                     ArenaBuilder.Row r = rows[i];
-                    RowSeats(r.start + r.depth * 0.5f, r.height, 1f, false, seats);
+                    RowSeats(r.start + r.depth * 0.5f, r.height, 1f, false, seats, i);
                 }
-                RowSeats(-1.4f, 0f, 0.74f, true, seats);
+                RowSeats(-1.0f, 0f, 0.74f, true, seats, -1);
             }
             List<Vector3> sp = new List<Vector3>(), sf = new List<Vector3>();
             foreach (CrowdSection sec in FindObjectsByType<CrowdSection>())
@@ -113,35 +189,98 @@ namespace Game7
                     if (rng.NextDouble() > sec.fill) continue;
                     Vector3 lp = transform.InverseTransformPoint(sp[i]);
                     Vector3 lf = transform.InverseTransformDirection(sf[i]); lf.y = 0;
-                    if (Clear(lp)) seats.Add(new Seat { pos = lp, fwd = lf.normalized, heightScale = sec.heightScale, courtDist = CourtDist(lp) });
+                    if (Clear(lp)) seats.Add(new Seat { pos = lp, fwd = lf.normalized, heightScale = sec.heightScale, courtDist = CourtDist(lp), upper = CourtDist(lp) > 30f });
                 }
             }
 
-            // animated prefab fans take the seats closest to the court
+            // closest seats first, shuffled a little so special fans spread around the whole court
             HashSet<int> taken = new HashSet<int>();
+            List<int> order = new List<int>();
+            for (int i = 0; i < seats.Count; i++) order.Add(i);
+            float[] key = new float[seats.Count];
+            for (int i = 0; i < seats.Count; i++) key[i] = seats[i].courtDist + (float)rng.NextDouble() * 6f;
+            order.Sort((a, b) => key[a].CompareTo(key[b]));
+            int next = 0;
+
+            // 1) skinned prefab fans (expensive)
             if (fanPrefabs != null && fanPrefabs.Length > 0 && maxPrefabFans > 0)
             {
-                List<int> order = new List<int>();
-                for (int i = 0; i < seats.Count; i++) order.Add(i);
-                order.Sort((a, b) => seats[a].courtDist.CompareTo(seats[b].courtDist));
-                for (int n = 0; n < order.Count && PrefabCount < maxPrefabFans; n++)
+                for (; next < order.Count && PrefabCount < maxPrefabFans; next++)
                 {
-                    Seat s = seats[order[n]];
+                    Seat s = seats[order[next]];
                     GameObject prefab = fanPrefabs[rng.Next(fanPrefabs.Length)];
                     if (prefab == null) continue;
                     GameObject fan = Instantiate(prefab, transform);
                     fan.transform.localPosition = s.pos;
                     fan.transform.localRotation = Quaternion.LookRotation(s.fwd) * Quaternion.Euler(0, (float)(rng.NextDouble() * 20 - 10), 0);
-                    fan.transform.localScale *= s.heightScale;
                     foreach (Collider c in fan.GetComponentsInChildren<Collider>()) Destroy(c);
                     Animator an = fan.GetComponentInChildren<Animator>();
                     if (an != null && an.runtimeAnimatorController != null)
                     {
-                        an.Play(0, -1, (float)rng.NextDouble());
+                        an.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                        an.applyRootMotion = false;
                         an.speed = 0.85f + (float)rng.NextDouble() * 0.3f;
+                        an.Rebind();
+                        an.Update((float)rng.NextDouble() * 3f);
                     }
-                    taken.Add(order[n]);
+                    taken.Add(order[next]);
                     PrefabCount++;
+                }
+            }
+
+            // 2) baked character fans (GPU instanced flipbooks)
+            if (characters != null && characters.variants.Count > 0 && maxCharacterFans > 0)
+            {
+                Dictionary<long, CharGroup> byKey = new Dictionary<long, CharGroup>();
+                // far seats only use characters whose low-poly version really is light
+                List<int> farOk = new List<int>();
+                for (int vi = 0; vi < characters.variants.Count; vi++)
+                {
+                    int worst = 0;
+                    foreach (CrowdLibrary.Anim an in characters.variants[vi].anims)
+                        if (an.lowFrames != null && an.lowFrames.Length > 0 && an.lowFrames[0] != null)
+                            worst = Mathf.Max(worst, TriCount(an.lowFrames[0]));
+                        else worst = int.MaxValue;
+                    if (worst <= maxFarTriangles) farOk.Add(vi);
+                }
+                for (; next < order.Count && CharacterCount < maxCharacterFans; next++)
+                {
+                    Seat s = seats[order[next]];
+                    if (s.upper) continue;                     // nosebleeds keep the block fans
+                    bool detailed = CharacterCount < detailedFans;
+                    int vi = (!detailed && farOk.Count > 0) ? farOk[rng.Next(farOk.Count)] : rng.Next(characters.variants.Count);
+                    CrowdLibrary.Variant v = characters.variants[vi];
+                    if (v.anims.Count == 0 || v.materials == null || v.materials.Length == 0) continue;
+                    bool wantSeated = s.heightScale < 0.9f || rng.NextDouble() < seatedShare;
+                    int ai = -1;
+                    for (int a = 0; a < v.anims.Count; a++) if (v.anims[a].seated == wantSeated) { ai = a; break; }
+                    if (ai < 0) ai = 0;
+                    CrowdLibrary.Anim an = v.anims[ai];
+                    if (an.frames == null || an.frames.Length == 0) continue;
+                    bool low = !detailed && an.lowFrames != null && an.lowFrames.Length == an.frames.Length && an.lowFrames[0] != null;
+                    long k = ((long)vi << 16) | ((long)ai << 1) | (low ? 1L : 0L);
+                    if (!byKey.TryGetValue(k, out CharGroup g))
+                    {
+                        g = new CharGroup { frames = low ? an.lowFrames : an.frames, mats = v.materials, length = Mathf.Max(0.1f, an.length), seated = an.seated, halfRate = low };
+                        byKey[k] = g;
+                        charGroups.Add(g);
+                    }
+                    Quaternion rot = Quaternion.LookRotation(s.fwd) * Quaternion.Euler(0, (float)(rng.NextDouble() * 20 - 10), 0);
+                    float sc = v.scale * (0.94f + (float)rng.NextDouble() * 0.12f);
+                    g.list.Add(Matrix4x4.TRS(s.pos, rot, Vector3.one * sc));
+                    g.phase.Add((float)rng.NextDouble());
+                    g.speed.Add(0.85f + (float)rng.NextDouble() * 0.3f);
+                    g.amp.Add(0.5f + (float)rng.NextDouble() * 0.5f);
+                    taken.Add(order[next]);
+                    CharacterCount++;
+                }
+                foreach (CharGroup g in charGroups)
+                {
+                    int n = g.list.Count, f = g.frames.Length;
+                    g.bases = g.list.ToArray(); g.ph = g.phase.ToArray(); g.sp = g.speed.ToArray(); g.am = g.amp.ToArray();
+                    g.buf = new Matrix4x4[f][];
+                    for (int i = 0; i < f; i++) g.buf[i] = new Matrix4x4[n];
+                    g.cnt = new int[f];
                 }
             }
 
@@ -152,13 +291,66 @@ namespace Game7
                 Quaternion rot = Quaternion.LookRotation(s.fwd) * Quaternion.Euler(0, (float)(rng.NextDouble() * 24 - 12), 0);
                 float w = 0.9f + (float)rng.NextDouble() * 0.2f;
                 float h = (0.9f + (float)rng.NextDouble() * 0.18f) * s.heightScale;
-                Group g = groups[rng.Next(groups.Length)];
+                Group g = groups[teamPick ? PickTeamGroup() : rng.Next(groups.Length)];
                 g.list.Add(Matrix4x4.TRS(s.pos, rot, new Vector3(w, h, w)));
                 g.phase.Add((float)(rng.NextDouble() * Mathf.PI * 2));
                 g.amp.Add(0.6f + (float)rng.NextDouble() * 0.6f);
                 Count++;
             }
             Finish();
+        }
+
+        void DrawCharacters(Game7Director d, float at, float energy, Matrix4x4 root, bool identity, int layer)
+        {
+            if (charGroups.Count == 0) return;
+            float dAt = at - lastAnimTime;
+            lastAnimTime = at;
+            if (dAt < 0f || dAt > 0.5f) dAt = 0f;
+            charClock += dAt * Mathf.Lerp(0.35f, 1.15f, energy);       // they slow down (hold their breath) during the bounces
+            float jump = Mathf.Lerp(0f, 0.18f, Mathf.InverseLerp(0.6f, 1f, energy));
+
+            foreach (CharGroup g in charGroups)
+            {
+                int frames = g.frames.Length;
+                for (int f = 0; f < frames; f++) g.cnt[f] = 0;
+                for (int i = 0; i < g.bases.Length; i++)
+                {
+                    float u = charClock * g.sp[i] / g.length + g.ph[i];
+                    int f = (int)((u - Mathf.Floor(u)) * frames);
+                    if (f >= frames) f = frames - 1;
+                    if (g.halfRate) f -= f % 2;                // low-poly fans share every other pose
+                    Matrix4x4 m = g.bases[i];
+                    if (!g.seated && jump > 0f)
+                    {
+                        float s = Mathf.Sin(at * 7.5f + g.ph[i] * 6.28f);
+                        if (s > 0f) m.m13 += s * jump * g.am[i];
+                    }
+                    g.buf[f][g.cnt[f]++] = identity ? m : root * m;
+                }
+                for (int f = 0; f < frames; f++)
+                {
+                    int n = g.cnt[f];
+                    if (n == 0 || g.frames[f] == null) continue;
+                    Mesh mesh = g.frames[f];
+                    int subs = Mathf.Min(mesh.subMeshCount, g.mats.Length);
+                    for (int start = 0; start < n; start += 1023)
+                    {
+                        int len = Mathf.Min(1023, n - start);
+                        Matrix4x4[] arr = g.buf[f];
+                        if (start > 0) { System.Array.Copy(g.buf[f], start, chunkTmp, 0, len); arr = chunkTmp; }
+                        for (int sm = 0; sm < subs; sm++)
+                            if (g.mats[sm] != null)
+                                Graphics.DrawMeshInstanced(mesh, sm, g.mats[sm], arr, len, null, ShadowCastingMode.Off, false, layer);
+                    }
+                }
+            }
+        }
+
+        static int TriCount(Mesh m)
+        {
+            int t = 0;
+            for (int i = 0; i < m.subMeshCount; i++) t += (int)m.GetIndexCount(i) / 3;
+            return t;
         }
 
         static float CourtDist(Vector3 p)
@@ -178,7 +370,7 @@ namespace Game7
             return true;
         }
 
-        void RowSeats(float offset, float y, float heightScale, bool courtside, List<Seat> seats)
+        void RowSeats(float offset, float y, float heightScale, bool courtside, List<Seat> seats, int row)
         {
             List<Vector3> ring = ArenaBuilder.Ring(offset, y, 16);
             int n = ring.Count;
@@ -199,8 +391,10 @@ namespace Game7
                     if (rng.NextDouble() > fill) continue;
                     if (courtside && p.z < 0 && Mathf.Abs(p.x) < 9.5f) continue;      // benches + scorer's table
                     if (courtside && Mathf.Abs(p.z) < 2.2f) continue;                   // stanchions
+                    if (row >= 0 && ArenaBuilder.SeatBlocked(p, row)) continue;
                     if (!Clear(p)) continue;
-                    seats.Add(new Seat { pos = p, fwd = inward, heightScale = heightScale, courtDist = CourtDist(p) });
+                    bool up = row >= 0 && (ArenaBuilder.Rows()[row].upper || (!charactersInClubLevel && ArenaBuilder.Rows()[row].club));
+                    seats.Add(new Seat { pos = p, fwd = inward, heightScale = heightScale, courtDist = CourtDist(p), upper = up });
                 }
                 carry = s - len;
             }
@@ -226,6 +420,42 @@ namespace Game7
                     g.ampChunks[c] = g.amp.GetRange(c * chunk, len).ToArray();
                 }
             }
+        }
+
+        /// <summary>Block fan with three parts: legs, torso, head (one submesh each).</summary>
+        [Range(0.5f, 2f)] public float blockColorBoost = 1.2f;
+
+        Color Boost(Color c)
+        {
+            Color.RGBToHSV(c, out float h, out float sat, out float val);
+            Color o = Color.HSVToRGB(h, Mathf.Clamp01(sat * 1.15f), Mathf.Clamp01(val * blockColorBoost));
+            o.a = 1f;
+            return o;
+        }
+
+        static Mesh MakePerson3()
+        {
+            MeshKit legs = new MeshKit(), torso = new MeshKit(), head = new MeshKit();
+            legs.Box(new Vector3(-0.09f, 0.42f, 0), new Vector3(0.16f, 0.84f, 0.2f), Quaternion.identity);
+            legs.Box(new Vector3(0.09f, 0.42f, 0), new Vector3(0.16f, 0.84f, 0.2f), Quaternion.identity);
+            torso.Box(new Vector3(0, 1.12f, 0), new Vector3(0.44f, 0.6f, 0.26f), Quaternion.identity);
+            torso.Box(new Vector3(-0.27f, 1.08f, 0), new Vector3(0.1f, 0.5f, 0.12f), Quaternion.identity);
+            torso.Box(new Vector3(0.27f, 1.08f, 0), new Vector3(0.1f, 0.5f, 0.12f), Quaternion.identity);
+            head.Box(new Vector3(0, 1.56f, 0.01f), new Vector3(0.22f, 0.26f, 0.24f), Quaternion.identity);
+            Mesh m = new Mesh { name = "Fan3" };
+            List<Vector3> verts = new List<Vector3>(legs.v);
+            verts.AddRange(torso.v);
+            verts.AddRange(head.v);
+            m.SetVertices(verts);
+            m.subMeshCount = 3;
+            m.SetTriangles(legs.t, 0);
+            List<int> t1 = new List<int>(); foreach (int i in torso.t) t1.Add(i + legs.v.Count);
+            m.SetTriangles(t1, 1);
+            List<int> t2 = new List<int>(); foreach (int i in head.t) t2.Add(i + legs.v.Count + torso.v.Count);
+            m.SetTriangles(t2, 2);
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
         }
 
         static Mesh MakePerson()
@@ -262,6 +492,8 @@ namespace Game7
             bool identity = root.isIdentity;
             int layer = gameObject.layer;
             int subs = person.subMeshCount;
+
+            DrawCharacters(d, at, energy, root, identity, CharacterLayer);
 
             foreach (Group g in groups)
             {

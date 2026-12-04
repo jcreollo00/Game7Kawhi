@@ -7,11 +7,11 @@ using UnityEngine.Rendering;
 namespace Game7
 {
     /// <summary>
-    /// Builds a Scotiabank-Arena-style venue when Play starts: court, hoops, seating bowl, roof,
-    /// jumbotron, benches. Also drives the scoreboard, shot clock, red LED and net swish.
+    /// Builds the Scotiabank Arena (2019) when Play starts: court, hoops, seating bowl, suites, roof trusses,
+    /// banners, center-hung video board with a live broadcast feed, benches (see ArenaVenue.cs). Also drives the scoreboard, shot clock, red LED and net swish.
     /// Court runs along X. Kawhi's basket is at +X. Units are meters (NBA dimensions).
     /// </summary>
-    public class ArenaBuilder : MonoBehaviour
+    public partial class ArenaBuilder : MonoBehaviour
     {
         public const float HalfL = 14.325f;          // 94 ft / 2
         public const float HalfW = 7.62f;            // 50 ft / 2
@@ -20,26 +20,39 @@ namespace Game7
         public const float RimH = 3.048f;            // 10 ft
         public const float RimR = 0.2286f;           // 18 in diameter
         public const float HoopFromBaseline = 1.575f;
-        public const float RoofH = 26f;
+        public const float RoofH = 36f;
 
         public static Vector3 ShotHoop => new Vector3(HalfL - HoopFromBaseline, RimH, 0f);
 
-        public struct Row { public float start, depth, height; public bool upper, concourse; }
+        public struct Row { public float start, depth, height; public bool upper, club, concourse; }
 
         static List<Row> rowsCache;
 
-        /// <summary>Rows 0-13 lower bowl, 14 concourse, 15-30 upper deck.</summary>
+        // Scotiabank Arena style bowl: 100 level (20 rows, black seats), cross-aisle, 200 club level
+        // (6 rows, gold), suite ring, then a steep 300 level (20 rows).
+        public const int LowerRows = 20, ClubRows = 6, UpperRows = 20;
+        public static int LowerRow(int i) { return Mathf.Clamp(i, 0, LowerRows - 1); }
+        public static int ClubRow(int i) { return LowerRows + 1 + Mathf.Clamp(i, 0, ClubRows - 1); }
+        public static int SuiteRing => LowerRows + 1 + ClubRows;
+        public static int UpperRow(int i) { return SuiteRing + 1 + Mathf.Clamp(i, 0, UpperRows - 1); }
+
         public static List<Row> Rows()
         {
             if (rowsCache != null) return rowsCache;
             List<Row> rows = new List<Row>();
-            for (int i = 0; i < 14; i++) rows.Add(new Row { start = i * 0.85f, depth = 0.85f, height = 0.45f * (i + 1) });
-            float s = 14 * 0.85f;
-            float hLow = 0.45f * 14;
-            rows.Add(new Row { start = s, depth = 2.4f, height = hLow, concourse = true });
-            s += 2.4f;
-            for (int j = 0; j < 16; j++)
-                rows.Add(new Row { start = s + j * 0.8f, depth = 0.8f, height = hLow + 4f + j * 0.55f, upper = true });
+            for (int i = 0; i < LowerRows; i++) rows.Add(new Row { start = i * 0.85f, depth = 0.85f, height = 0.4f * (i + 1) });
+            float s = LowerRows * 0.85f, h = 0.4f * LowerRows;
+            rows.Add(new Row { start = s, depth = 1.4f, height = h, concourse = true });               // cross-aisle
+            s += 1.4f;
+            for (int j = 0; j < ClubRows; j++)
+                rows.Add(new Row { start = s + j * 0.85f, depth = 0.85f, height = h + 1.1f + j * 0.5f, club = true });
+            s += ClubRows * 0.85f;
+            float hClub = h + 1.1f + (ClubRows - 1) * 0.5f;
+            rows.Add(new Row { start = s, depth = 3.2f, height = hClub + 0.6f, concourse = true });   // suite ring
+            s += 3.2f;
+            float hUp = hClub + 4.4f;
+            for (int k = 0; k < UpperRows; k++)
+                rows.Add(new Row { start = s + k * 0.8f, depth = 0.8f, height = hUp + k * 0.6f, upper = true });
             rowsCache = rows;
             return rows;
         }
@@ -113,6 +126,7 @@ namespace Game7
         readonly List<Collider> colliders = new List<Collider>();
         Material ribbonMat;
         string lastJumbo = "";
+        float ribbonScroll;
 
         void Awake()
         {
@@ -122,7 +136,7 @@ namespace Game7
 
         void Build()
         {
-            ribbonMat = Game7Assets.UnlitUnique(ledColor * 0.6f);
+            ribbonMat = MakeRibbonMaterial();
             GameObject floor = null, venue = null;
             GameObject[] bowl = new GameObject[2];
             if (buildFloorAndCourt) { floor = Floor(); CourtLines(); }
@@ -181,68 +195,6 @@ namespace Game7
                 colliders.Add(mc);
             }
             return g;
-        }
-
-        // ---------- floor + court ----------
-        GameObject Floor()
-        {
-            GameObject f = Box("Floor", new Vector3(0, -0.05f, 0),
-                new Vector3(2 * (HalfL + Margin) + 2, 0.1f, 2 * (HalfW + Margin) + 2), Game7Assets.Lit(apron, 0.4f), true);
-            f.GetComponent<Renderer>().receiveShadows = true;
-            GameObject court = Box("Court", new Vector3(0, -0.004f, 0), new Vector3(2 * HalfL, 0.012f, 2 * HalfW),
-                Game7Assets.Lit(wood, 0.6f));
-            court.GetComponent<Renderer>().receiveShadows = true;
-            for (int s = -1; s <= 1; s += 2)
-            {
-                Box("Paint", new Vector3(s * (HalfL - 5.79f * 0.5f), -0.003f, 0), new Vector3(5.79f, 0.012f, 4.88f),
-                    Game7Assets.Lit(paint, 0.6f));
-            }
-            TextMesh city = Game7Assets.Text(transform, "TORONTO", new Vector3(0, 0.01f, HalfW + 1.3f), 1.0f, ledColor);
-            city.transform.localRotation = Quaternion.Euler(90, 180, 0);
-            return f;
-        }
-
-        void CourtLines()
-        {
-            MeshKit k = new MeshKit();
-            float y = 0.005f, w = 0.05f;
-            Vector3 up = Vector3.up;
-            k.Strip(new List<Vector3> { new Vector3(-HalfL, y, -HalfW), new Vector3(-HalfL, y, HalfW),
-                                        new Vector3(HalfL, y, HalfW), new Vector3(HalfL, y, -HalfW) }, w, up, true);
-            k.Segment(new Vector3(0, y, -HalfW), new Vector3(0, y, HalfW), w, up);
-            k.Strip(MeshKit.Circle(new Vector3(0, y, 0), 1.83f, 0, 360, 48), w, up, false);
-
-            for (int s = -1; s <= 1; s += 2)
-            {
-                float hoopX = s * (HalfL - HoopFromBaseline);
-                float ftX = s * (HalfL - 5.79f);
-                // key
-                k.Strip(new List<Vector3> { new Vector3(s * HalfL, y, -2.44f), new Vector3(ftX, y, -2.44f),
-                                            new Vector3(ftX, y, 2.44f), new Vector3(s * HalfL, y, 2.44f) }, w, up, false);
-                // free throw circle (court side half)
-                k.Strip(MeshKit.Circle(new Vector3(ftX, y, 0), 1.83f, 0, 360, 40), w, up, false);
-                // three point line
-                float alpha = Mathf.Asin(6.71f / 7.24f) * Mathf.Rad2Deg;
-                float meetX = hoopX - s * 7.24f * Mathf.Cos(alpha * Mathf.Deg2Rad);
-                k.Segment(new Vector3(s * HalfL, y, 6.71f), new Vector3(meetX, y, 6.71f), w, up);
-                k.Segment(new Vector3(s * HalfL, y, -6.71f), new Vector3(meetX, y, -6.71f), w, up);
-                List<Vector3> arc = new List<Vector3>();
-                for (int i = 0; i <= 40; i++)
-                {
-                    float a = Mathf.Deg2Rad * Mathf.Lerp(-alpha, alpha, i / 40f);
-                    arc.Add(new Vector3(hoopX - s * 7.24f * Mathf.Cos(a), y, 7.24f * Mathf.Sin(a)));
-                }
-                k.Strip(arc, w, up, false);
-                // restricted area
-                List<Vector3> ra = new List<Vector3>();
-                for (int i = 0; i <= 20; i++)
-                {
-                    float a = Mathf.Deg2Rad * Mathf.Lerp(-90, 90, i / 20f);
-                    ra.Add(new Vector3(hoopX - s * 1.22f * Mathf.Cos(a), y, 1.22f * Mathf.Sin(a)));
-                }
-                k.Strip(ra, w, up, false);
-            }
-            MeshObj("Court Lines", k.ToMesh("CourtLines"), Game7Assets.Unlit(lineColor));
         }
 
         // ---------- hoops ----------
@@ -315,103 +267,6 @@ namespace Game7
             Box("LED R", new Vector3(lx, 3.435f, 0.935f), new Vector3(0.02f, 1.1f, 0.04f), red, false, false, led.transform);
             led.SetActive(false);
             redLeds.Add(led);
-        }
-
-        // ---------- seating bowl ----------
-        GameObject[] Bowl()
-        {
-            List<Row> rows = Rows();
-            MeshKit lower = new MeshKit(), upper = new MeshKit();
-            float prevH = 0f;
-            for (int i = 0; i < rows.Count; i++)
-            {
-                Row r = rows[i];
-                MeshKit k = r.upper ? upper : lower;
-                List<Vector3> inner = Ring(r.start, r.height);
-                List<Vector3> innerLow = Ring(r.start, prevH);
-                List<Vector3> outer = Ring(r.start + r.depth, r.height);
-                int n = inner.Count;
-                for (int j = 0; j < n; j++)
-                {
-                    int j2 = (j + 1) % n;
-                    k.Quad(inner[j], inner[j2], outer[j2], outer[j]);          // tread
-                    k.Quad(innerLow[j], innerLow[j2], inner[j2], inner[j]);    // riser
-                }
-                prevH = r.height;
-            }
-            Row last = rows[rows.Count - 1];
-            List<Vector3> wb = Ring(last.start + last.depth, last.height);
-            List<Vector3> wt = Ring(last.start + last.depth, RoofH);
-            for (int j = 0; j < wb.Count; j++)
-            {
-                int j2 = (j + 1) % wb.Count;
-                upper.Quad(wb[j], wb[j2], wt[j2], wt[j]);
-            }
-
-            GameObject lo = MeshObj("Lower Bowl", lower.ToMesh("LowerBowl"), Game7Assets.Lit(lowerSeats, 0.1f), true);
-            GameObject up = MeshObj("Upper Bowl", upper.ToMesh("UpperBowl"), Game7Assets.Lit(upperSeats, 0.1f), true);
-
-            // LED ribbon on the upper deck fascia
-            Row fascia = rows[15];
-            List<Vector3> bLow = Ring(fascia.start - 0.04f, rows[14].height + 1.2f);
-            List<Vector3> bHigh = Ring(fascia.start - 0.04f, rows[14].height + 2.3f);
-            MeshKit rib = new MeshKit();
-            for (int j = 0; j < bLow.Count; j++)
-            {
-                int j2 = (j + 1) % bLow.Count;
-                rib.Quad(bLow[j], bLow[j2], bHigh[j2], bHigh[j]);
-            }
-            MeshObj("LED Ribbon", rib.ToMesh("Ribbon"), ribbonMat);
-            return new[] { lo, up };
-        }
-
-        void Roof()
-        {
-            MeshKit k = new MeshKit();
-            float X = 50f, Z = 42f;
-            k.Quad(new Vector3(-X, RoofH, -Z), new Vector3(-X, RoofH, Z), new Vector3(X, RoofH, Z), new Vector3(X, RoofH, -Z));
-            roofGO = MeshObj("Roof", k.ToMesh("Roof"), Game7Assets.Unlit(roofColor));
-            Material warm = Game7Assets.Unlit(new Color(1f, 0.95f, 0.85f));
-            for (int i = -2; i <= 2; i++)
-                for (int j = -1; j <= 1; j++)
-                    Box("Roof Light", new Vector3(i * 8f, RoofH - 0.4f, j * 8f), new Vector3(3f, 0.2f, 0.6f), warm, false, false, roofGO.transform);
-            for (int i = -1; i <= 1; i += 2)
-                Box("Jumbotron Cable", new Vector3(i * 2.5f, 21.5f, 0), new Vector3(0.05f, 9f, 0.05f), Game7Assets.Unlit(Color.black), false, false, roofGO.transform);
-        }
-
-        void Jumbotron()
-        {
-            Transform j = new GameObject("Jumbotron").transform;
-            j.SetParent(transform, false);
-            j.localPosition = new Vector3(0, 14.5f, 0);
-            Box("Body", Vector3.zero, new Vector3(7.4f, 4.6f, 5.2f), Game7Assets.Lit(new Color(0.05f, 0.05f, 0.06f)), false, false, j);
-            Material screen = Game7Assets.Unlit(new Color(0.02f, 0.04f, 0.10f));
-            Box("Screen +X", new Vector3(3.71f, 0, 0), new Vector3(0.02f, 3.8f, 4.6f), screen, false, false, j);
-            Box("Screen -X", new Vector3(-3.71f, 0, 0), new Vector3(0.02f, 3.8f, 4.6f), screen, false, false, j);
-            Box("Screen +Z", new Vector3(0, 0, 2.61f), new Vector3(6.8f, 3.8f, 0.02f), screen, false, false, j);
-            Box("Screen -Z", new Vector3(0, 0, -2.61f), new Vector3(6.8f, 3.8f, 0.02f), screen, false, false, j);
-            AddJumboText(j, new Vector3(3.73f, 0, 0), -90, 0.62f);
-            AddJumboText(j, new Vector3(-3.73f, 0, 0), 90, 0.62f);
-            AddJumboText(j, new Vector3(0, 0, 2.63f), 180, 0.85f);
-            AddJumboText(j, new Vector3(0, 0, -2.63f), 0, 0.85f);
-            Box("LED Ring", new Vector3(0, -2.42f, 0), new Vector3(7.6f, 0.25f, 5.4f), ribbonMat, false, false, j);
-        }
-
-        void AddJumboText(Transform j, Vector3 pos, float yRot, float size)
-        {
-            TextMesh tm = Game7Assets.Text(j, "TOR 90  PHI 90\n4TH  4.2", pos, size, Color.white);
-            tm.transform.localRotation = Quaternion.Euler(0, yRot, 0);
-            jumbo.Add(tm);
-        }
-
-        void Benches()
-        {
-            Material dark = Game7Assets.Lit(new Color(0.08f, 0.08f, 0.09f));
-            float z = -(HalfW + 1.6f);
-            Box("Raptors Bench", new Vector3(5.25f, 0.25f, z), new Vector3(6.5f, 0.5f, 0.5f), dark, true);
-            Box("76ers Bench", new Vector3(-5.25f, 0.25f, z), new Vector3(6.5f, 0.5f, 0.5f), dark, true);
-            Box("Scorer's Table", new Vector3(0, 0.45f, -(HalfW + 1.1f)), new Vector3(5f, 0.9f, 0.7f), dark, true);
-            Box("Table LED", new Vector3(0, 0.5f, -(HalfW + 0.74f)), new Vector3(4.9f, 0.6f, 0.02f), ribbonMat);
         }
 
         // ---------- XR Interaction Toolkit teleport (optional, via reflection) ----------
@@ -497,6 +352,7 @@ namespace Game7
             if (s != lastJumbo)
             {
                 foreach (TextMesh tm in jumbo) tm.text = s;
+                UpdateScoreBug(d, made, clock);
                 string c = clock.ToString("0.0");
                 foreach (TextMesh tm in shotClocks) tm.text = c;
                 lastJumbo = s;
@@ -505,8 +361,16 @@ namespace Game7
             bool expired = !d.Waiting && d.T >= d.BuzzerTime;
             foreach (GameObject led in redLeds) if (led.activeSelf != expired) led.SetActive(expired);
 
-            Color rc = made ? Color.Lerp(ledColor, Color.white, Mathf.Abs(Mathf.Sin(d.AnimTime * 6f)) * 0.6f) : ledColor * 0.6f;
+            Color rc = made ? Color.Lerp(Color.white, ledColor, Mathf.Abs(Mathf.Sin(d.AnimTime * 6f)) * 0.7f) : Color.white;
             Game7Assets.Tint(ribbonMat, rc);
+            ribbonScroll += Time.deltaTime * 0.03f;
+            if (ribbonMat != null)
+            {
+                if (ribbonMat.HasProperty("_BaseMap")) ribbonMat.SetTextureOffset("_BaseMap", new Vector2(ribbonScroll, 0f));
+                ribbonMat.mainTextureOffset = new Vector2(ribbonScroll, 0f);
+            }
+            UpdateBroadcastCamera(d);
+            PulseBanner(d);
 
             if (shotNet != null && d.Ball != null)
             {

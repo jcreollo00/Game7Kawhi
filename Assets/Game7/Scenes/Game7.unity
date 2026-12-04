@@ -20,9 +20,9 @@ RenderSettings:
   m_FogDensity: 0.01
   m_LinearFogStart: 0
   m_LinearFogEnd: 300
-  m_AmbientSkyColor: {r: 0.55, g: 0.55, b: 0.6, a: 1}
-  m_AmbientEquatorColor: {r: 0.45, g: 0.42, b: 0.42, a: 1}
-  m_AmbientGroundColor: {r: 0.4, g: 0.3, b: 0.22, a: 1}
+  m_AmbientSkyColor: {r: 0.38, g: 0.38, b: 0.42, a: 1}
+  m_AmbientEquatorColor: {r: 0.3, g: 0.28, b: 0.28, a: 1}
+  m_AmbientGroundColor: {r: 0.3, g: 0.22, b: 0.16, a: 1}
   m_AmbientIntensity: 1
   m_AmbientMode: 1
   m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
@@ -167,6 +167,15 @@ MonoBehaviour:
   venueRotation: {x: 0, y: 0, z: 0}
   venueScale: 1
   venueRoofChildName: 
+  courtRed: {r: 0.58, g: 0.02, b: 0.05, a: 1}
+  floorCharcoal: {r: 0.1, g: 0.1, b: 0.11, a: 1}
+  seatBlack: {r: 0.07, g: 0.07, b: 0.08, a: 1}
+  seatGold: {r: 0.72, g: 0.47, b: 0.12, a: 1}
+  seatMaroon: {r: 0.28, g: 0.08, b: 0.07, a: 1}
+  concrete: {r: 0.17, g: 0.17, b: 0.18, a: 1}
+  stairs: {r: 0.5, g: 0.5, b: 0.5, a: 1}
+  apronWidth: 1.5
+  liveVideoBoard: 1
 --- !u!4 &186109508
 Transform:
   m_ObjectHideFlags: 0
@@ -293,6 +302,7 @@ MonoBehaviour:
     minFirstHop: 0.35
   bake: {fileID: 11400000, guid: 7f21453f5e53f4709b86a04e440b23d1, type: 2}
   solveSeed: 5
+  ballModel: {fileID: 919132149155446097, guid: 4e1225afeb61b4922badddbd0bd48ae7, type: 3}
   dribblePeriod: 0.6
   handHeight: 1
   showArcWhenSlow: 1
@@ -390,7 +400,7 @@ MonoBehaviour:
   tGatherTarget: 3
   tRelease: 3.35
   gameClockAtCatch: 4.2
-  endTime: 14
+  endTime: 20
   freezeAtBuzzer: 1
   speeds:
   - 1
@@ -559,7 +569,7 @@ Light:
   serializedVersion: 13
   m_Type: 1
   m_Color: {r: 1, g: 0.96, b: 0.9, a: 1}
-  m_Intensity: 1.25
+  m_Intensity: 0.85
   m_Range: 10
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.802082
@@ -621,7 +631,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1220451516}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.60787684, y: -0.2011402, z: 0.16288011, w: 0.7506654}
+  m_LocalRotation: {x: 0.6208852, y: -0.19826691, z: 0.16636568, w: 0.73994213}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -723,7 +733,7 @@ Transform:
   m_GameObject: {fileID: 1338078196}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 21.150002, y: 2.25, z: -3.5}
+  m_LocalPosition: {x: 21.150002, y: 2, z: -3.6}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -873,7 +883,7 @@ Transform:
   m_GameObject: {fileID: 1449639085}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 6, y: 14.7, z: 31.720001}
+  m_LocalPosition: {x: 7, y: 21.4, z: 44.920002}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -923,7 +933,7 @@ Transform:
   m_GameObject: {fileID: 1657563586}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 11, y: 3.6, z: -16.995}
+  m_LocalPosition: {x: 12.3, y: 3.6000001, z: -17.845}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1101,6 +1111,8 @@ MonoBehaviour:
   keepClearRadius: 1.1
   fanMesh: {fileID: 0}
   fanMaterials: []
+  raptorsColors: 1
+  matchCharacterColors: 1
   shirtColors:
   - {r: 0.78, g: 0.07, b: 0.12, a: 1}
   - {r: 0.78, g: 0.07, b: 0.12, a: 1}
@@ -1112,8 +1124,15 @@ MonoBehaviour:
   - {r: 0.86, g: 0.7, b: 0.58, a: 1}
   - {r: 0.62, g: 0.45, b: 0.33, a: 1}
   - {r: 0.4, g: 0.27, b: 0.19, a: 1}
+  characters: {fileID: 11400000, guid: 4d06fc0a03f574719a26a3224954b63f, type: 2}
+  maxCharacterFans: 3400
+  detailedFans: 300
+  charactersInClubLevel: 1
+  maxFarTriangles: 350
+  seatedShare: 0.35
   fanPrefabs: []
-  maxPrefabFans: 250
+  maxPrefabFans: 14
+  blockColorBoost: 1.2
 --- !u!1 &2068013179
 GameObject:
   m_ObjectHideFlags: 0
@@ -1169,7 +1188,7 @@ MonoBehaviour:
     hair: {r: 0.05, g: 0.04, b: 0.03, a: 1}
     beard: 0
     bodyStyle: 1
-    modelOverride: {fileID: 0}
+    modelOverride: {fileID: 3400517604386822661, guid: 4949aa23af1334dd7854ab26ad8905d4, type: 3}
     path:
     - {x: 0, y: 5.6, z: -0.6}
     - {x: 0.3, y: 6, z: -1.4}
@@ -1179,10 +1198,14 @@ MonoBehaviour:
     - {x: 2.85, y: 10.9, z: -5.25}
     - {x: 3.05, y: 11.3, z: -5.4}
     - {x: 3.75, y: 11.05, z: -6}
-    - {x: 4.6, y: 12.2, z: -7.05}
-    - {x: 6.4, y: 12.2, z: -7.05}
-    - {x: 7.2, y: 11.6, z: -6.4}
-    - {x: 9, y: 10.8, z: -5.6}
+    - {x: 4.45, y: 12.1, z: -6.95}
+    - {x: 6.3, y: 12.1, z: -6.95}
+    - {x: 7.2, y: 12.05, z: -6.9}
+    - {x: 10.4, y: 12.05, z: -6.9}
+    - {x: 11.5, y: 11.3, z: -6.6}
+    - {x: 13.5, y: 9.6, z: -6.9}
+    - {x: 16, y: 7.6, z: -7.6}
+    - {x: 20, y: 5.6, z: -8.3}
     poses:
     - kind: 1
       t0: 2.9
@@ -1192,14 +1215,22 @@ MonoBehaviour:
       t0: 3.05
       t1: 3.75
       amount: 0.55
-    - kind: 2
-      t0: 4.5
-      t1: 6.35
+    - kind: 5
+      t0: 4.3
+      t1: 6.05
+      amount: 1
+    - kind: 6
+      t0: 6
+      t1: 7.5
       amount: 1
     - kind: 3
-      t0: 6.45
-      t1: 11
+      t0: 7.35
+      t1: 10.7
       amount: 1
+    - kind: 3
+      t0: 10.6
+      t1: 21
+      amount: 0.7
     isShooter: 1
     isInbounder: 0
   - displayName: Marc Gasol
@@ -1212,23 +1243,35 @@ MonoBehaviour:
     hair: {r: 0.12, g: 0.08, b: 0.05, a: 1}
     beard: 1
     bodyStyle: 0
-    modelOverride: {fileID: 0}
+    modelOverride: {fileID: 1903521730506141074, guid: 091fe0f079d8643e9b73696c93d0c4d7, type: 3}
     path:
     - {x: 0, y: 6.2, z: -8.1}
     - {x: 0.6, y: 6.2, z: -8.1}
     - {x: 1.5, y: 7, z: -6.8}
     - {x: 3, y: 8, z: -6.3}
-    - {x: 6.4, y: 8.2, z: -6.3}
-    - {x: 7.6, y: 10.6, z: -6.2}
-    - {x: 9, y: 10.9, z: -5.9}
+    - {x: 6, y: 8.2, z: -6.3}
+    - {x: 7.45, y: 12.65, z: -7.45}
+    - {x: 10.45, y: 12.65, z: -7.45}
+    - {x: 11.8, y: 11.9, z: -7.4}
+    - {x: 13.8, y: 10.2, z: -7.6}
+    - {x: 16.3, y: 8.2, z: -8.2}
+    - {x: 20, y: 6.4, z: -8.9}
     poses:
     - kind: 1
       t0: 0
       t1: 0.15
       amount: 1
     - kind: 3
-      t0: 7
-      t1: 11
+      t0: 6
+      t1: 7.3
+      amount: 0.8
+    - kind: 7
+      t0: 7.35
+      t1: 10.5
+      amount: 1
+    - kind: 3
+      t0: 10.4
+      t1: 21
       amount: 1
     isShooter: 0
     isInbounder: 1
@@ -1242,18 +1285,26 @@ MonoBehaviour:
     hair: {r: 0.05, g: 0.04, b: 0.03, a: 1}
     beard: 1
     bodyStyle: 0
-    modelOverride: {fileID: 0}
+    modelOverride: {fileID: 4417224086530266517, guid: 3b862de788af84c19afb4bdb3596f671, type: 3}
     path:
     - {x: 0, y: 3, z: 2.5}
     - {x: 1.5, y: 4, z: 3.5}
     - {x: 4, y: 4.2, z: 3}
-    - {x: 6.4, y: 4.4, z: 2.8}
-    - {x: 7.6, y: 9.8, z: -4.6}
-    - {x: 9, y: 10.4, z: -5.2}
+    - {x: 6.3, y: 4.4, z: 2.8}
+    - {x: 8.1, y: 11.55, z: -7.45}
+    - {x: 10.5, y: 11.55, z: -7.45}
+    - {x: 11.9, y: 11, z: -7.3}
+    - {x: 13.9, y: 9.1, z: -7.6}
+    - {x: 16.4, y: 7, z: -8.3}
+    - {x: 20, y: 5, z: -9}
     poses:
+    - kind: 7
+      t0: 8
+      t1: 10.55
+      amount: 1
     - kind: 3
-      t0: 7.4
-      t1: 11
+      t0: 10.45
+      t1: 21
       amount: 1
     isShooter: 0
     isInbounder: 0
@@ -1267,17 +1318,25 @@ MonoBehaviour:
     hair: {r: 0.05, g: 0.04, b: 0.03, a: 1}
     beard: 1
     bodyStyle: 0
-    modelOverride: {fileID: 0}
+    modelOverride: {fileID: 2093440844011342484, guid: cde890b0a4d554989b7c37677023472a, type: 3}
     path:
     - {x: 0, y: 11.8, z: 6.3}
     - {x: 4, y: 12, z: 6.6}
-    - {x: 6.4, y: 12, z: 6.5}
-    - {x: 8, y: 11.2, z: -5.5}
-    - {x: 9.5, y: 11, z: -5.6}
+    - {x: 6.3, y: 12, z: 6.5}
+    - {x: 8.2, y: 12.6, z: -6.3}
+    - {x: 10.5, y: 12.6, z: -6.3}
+    - {x: 11.7, y: 11.9, z: -6.1}
+    - {x: 13.7, y: 10.3, z: -6.3}
+    - {x: 16.2, y: 8.3, z: -6.9}
+    - {x: 20, y: 6.4, z: -7.6}
     poses:
+    - kind: 7
+      t0: 8.1
+      t1: 10.55
+      amount: 1
     - kind: 3
-      t0: 8
-      t1: 11
+      t0: 10.45
+      t1: 21
       amount: 1
     isShooter: 0
     isInbounder: 0
@@ -1291,18 +1350,30 @@ MonoBehaviour:
     hair: {r: 0.05, g: 0.04, b: 0.03, a: 1}
     beard: 0
     bodyStyle: 0
-    modelOverride: {fileID: 0}
+    modelOverride: {fileID: 3429142822010224670, guid: 1d7248684effc4d85850815c6120bf58, type: 3}
     path:
     - {x: 0, y: 9.5, z: 1.5}
     - {x: 1, y: 9, z: 2.2}
     - {x: 2.5, y: 10.5, z: 1.8}
-    - {x: 6.4, y: 10.8, z: 1.5}
-    - {x: 7.6, y: 11.5, z: -5.2}
-    - {x: 9, y: 11.3, z: -5}
+    - {x: 6.3, y: 10.8, z: 1.5}
+    - {x: 7.7, y: 11.45, z: -6.5}
+    - {x: 10.5, y: 11.45, z: -6.5}
+    - {x: 11.6, y: 10.7, z: -6}
+    - {x: 13.6, y: 9.2, z: -6.2}
+    - {x: 16.1, y: 7.2, z: -6.9}
+    - {x: 20, y: 5.2, z: -7.5}
     poses:
     - kind: 3
+      t0: 5.95
+      t1: 6.4
+      amount: 0.6
+    - kind: 7
       t0: 7.6
-      t1: 11
+      t1: 10.55
+      amount: 1
+    - kind: 3
+      t0: 10.45
+      t1: 21
       amount: 1
     isShooter: 0
     isInbounder: 0
@@ -1316,7 +1387,7 @@ MonoBehaviour:
     hair: {r: 0.05, g: 0.04, b: 0.03, a: 1}
     beard: 0
     bodyStyle: 0
-    modelOverride: {fileID: 0}
+    modelOverride: {fileID: 1080249585990628909, guid: c5cd7b97da8894b08999679c36ce139b, type: 3}
     path:
     - {x: 0, y: 6.1, z: -1.3}
     - {x: 0.45, y: 6.6, z: -2.6}
@@ -1324,17 +1395,24 @@ MonoBehaviour:
     - {x: 2, y: 9.2, z: -4.7}
     - {x: 2.85, y: 10.4, z: -5}
     - {x: 3.4, y: 10.5, z: -5.1}
-    - {x: 6.3, y: 10.4, z: -5}
-    - {x: 8.5, y: 8.5, z: -3}
-    - {x: 12, y: 3, z: -1}
+    - {x: 7, y: 10.4, z: -5}
+    - {x: 8, y: 9.4, z: -4.4}
+    - {x: 11, y: 6, z: -3.9}
+    - {x: 15, y: 1.5, z: -5.2}
+    - {x: 19, y: -2.5, z: -7.6}
+    - {x: 23, y: -5.5, z: -9.8}
     poses:
     - kind: 1
       t0: 3.05
       t1: 3.4
       amount: 0.6
+    - kind: 8
+      t0: 6
+      t1: 8.7
+      amount: 1
     - kind: 4
-      t0: 6.5
-      t1: 14
+      t0: 6.1
+      t1: 25
       amount: 1
     isShooter: 0
     isInbounder: 0
@@ -1348,7 +1426,7 @@ MonoBehaviour:
     hair: {r: 0.05, g: 0.04, b: 0.03, a: 1}
     beard: 1
     bodyStyle: 0
-    modelOverride: {fileID: 0}
+    modelOverride: {fileID: 1871134984872454698, guid: bc95513fd98e84998867cfe3225a522a, type: 3}
     path:
     - {x: 0, y: 9.6, z: -1}
     - {x: 1.5, y: 10.2, z: -2.5}
@@ -1356,9 +1434,12 @@ MonoBehaviour:
     - {x: 3.05, y: 11.55, z: -4.6}
     - {x: 3.8, y: 11.55, z: -4.6}
     - {x: 4.8, y: 11.9, z: -3.5}
-    - {x: 6.3, y: 12, z: -3}
-    - {x: 8.5, y: 9, z: -2}
-    - {x: 12, y: 2, z: -1}
+    - {x: 7.2, y: 12, z: -3}
+    - {x: 8.4, y: 11, z: -2.5}
+    - {x: 12, y: 7, z: -3.2}
+    - {x: 16, y: 3, z: -5.2}
+    - {x: 20, y: -1, z: -7.6}
+    - {x: 24, y: -4.5, z: -9.6}
     poses:
     - kind: 1
       t0: 3
@@ -1368,9 +1449,17 @@ MonoBehaviour:
       t0: 3.1
       t1: 3.85
       amount: 0.7
+    - kind: 8
+      t0: 5.95
+      t1: 7.1
+      amount: 1
+    - kind: 9
+      t0: 7
+      t1: 25
+      amount: 1
     - kind: 4
-      t0: 6.5
-      t1: 14
+      t0: 6
+      t1: 25
       amount: 1
     isShooter: 0
     isInbounder: 0
@@ -1384,16 +1473,23 @@ MonoBehaviour:
     hair: {r: 0.05, g: 0.04, b: 0.03, a: 1}
     beard: 1
     bodyStyle: 0
-    modelOverride: {fileID: 0}
+    modelOverride: {fileID: 6871901088326217739, guid: 75594fd1e18674479a37a5cb68fc6b6c, type: 3}
     path:
     - {x: 0, y: 3.6, z: 1.9}
     - {x: 4, y: 4.8, z: 2.4}
-    - {x: 6.4, y: 5, z: 2.4}
-    - {x: 9, y: 5.2, z: 2}
+    - {x: 7.6, y: 5, z: 2.4}
+    - {x: 9.5, y: 4.2, z: 1.2}
+    - {x: 13, y: 1.5, z: -2}
+    - {x: 17, y: -1.5, z: -5.6}
+    - {x: 21, y: -4.5, z: -8.6}
     poses:
+    - kind: 10
+      t0: 6.1
+      t1: 9.6
+      amount: 1
     - kind: 4
-      t0: 6.5
-      t1: 14
+      t0: 6.4
+      t1: 25
       amount: 1
     isShooter: 0
     isInbounder: 0
@@ -1407,15 +1503,22 @@ MonoBehaviour:
     hair: {r: 0.05, g: 0.04, b: 0.03, a: 1}
     beard: 1
     bodyStyle: 0
-    modelOverride: {fileID: 0}
+    modelOverride: {fileID: 4417224086530266517, guid: 3b862de788af84c19afb4bdb3596f671, type: 3}
     path:
     - {x: 0, y: 11.3, z: 5.6}
-    - {x: 6.4, y: 11.4, z: 5.8}
-    - {x: 9, y: 10, z: 4}
+    - {x: 8.3, y: 11.4, z: 5.8}
+    - {x: 10, y: 10, z: 4.6}
+    - {x: 14, y: 6, z: 2}
+    - {x: 18, y: 2, z: -2}
+    - {x: 22, y: -2, z: -6}
     poses:
+    - kind: 5
+      t0: 6.2
+      t1: 8.2
+      amount: 0.75
     - kind: 4
-      t0: 6.5
-      t1: 14
+      t0: 6.1
+      t1: 25
       amount: 1
     isShooter: 0
     isInbounder: 0
@@ -1429,19 +1532,30 @@ MonoBehaviour:
     hair: {r: 0.05, g: 0.04, b: 0.03, a: 1}
     beard: 1
     bodyStyle: 0
-    modelOverride: {fileID: 0}
+    modelOverride: {fileID: 2093440844011342484, guid: cde890b0a4d554989b7c37677023472a, type: 3}
     path:
     - {x: 0, y: 8.8, z: 1}
     - {x: 2.5, y: 9.9, z: 1.3}
-    - {x: 6.4, y: 10.1, z: 1.1}
-    - {x: 9, y: 8.5, z: 1.5}
+    - {x: 7.8, y: 10.1, z: 1.1}
+    - {x: 9.5, y: 9, z: 0.4}
+    - {x: 13, y: 5.5, z: -1.5}
+    - {x: 17, y: 1.5, z: -4.5}
+    - {x: 21, y: -2.5, z: -7.5}
     poses:
+    - kind: 8
+      t0: 6.1
+      t1: 8.1
+      amount: 1
     - kind: 4
-      t0: 6.5
-      t1: 14
+      t0: 6.2
+      t1: 25
       amount: 1
     isShooter: 0
     isInbounder: 0
+  shooterCelebrateClip: {fileID: -203655887218126122, guid: 9b0db89f353cc41688c18da7d914559d, type: 3}
+  teamCelebrateClipA: {fileID: -203655887218126122, guid: b734352af7b72426396de8d974f40d52, type: 3}
+  teamCelebrateClipB: {fileID: -203655887218126122, guid: efae0892f4f2b4d76aca50271ea58472, type: 3}
+  sadWalkClip: {fileID: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
