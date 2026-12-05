@@ -14,6 +14,7 @@ namespace Game7
     ///    ShotBake.asset so it plays back identically on the Quest.
     /// Everything is sampled from the Director's time, so freezing, slow motion and restart are exact.
     /// </summary>
+    [DefaultExecutionOrder(50)]   // after the players are posed, so the ball can sit in Kawhi's hands
     public class BallController : MonoBehaviour
     {
         [Header("Physics")]
@@ -353,12 +354,23 @@ namespace Game7
             }
         }
 
+        // From the gather to the release the ball rides in Kawhi's hands (his posed arms), then hands back to
+        // the solved flight exactly at the release point, so the shot physics and bounces are unchanged.
+        Vector3 HandBlend(float T, Vector3 p)
+        {
+            if (shooter == null || ballT.parent == null || T < tGather - 0.1f || T >= d.tRelease) return p;
+            if (!shooter.TryBallInHands(out Vector3 world)) return p;
+            float w = Mathf.Clamp01((T - (tGather - 0.1f)) / 0.15f)
+                    * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(d.tRelease - 0.12f, d.tRelease, T)));
+            return Vector3.Lerp(p, ballT.parent.InverseTransformPoint(world), w);
+        }
+
         void LateUpdate()
         {
             if (!built) return;
             if (cam == null && Camera.main != null) cam = Camera.main.transform;
             float T = d.T;
-            LocalPos = Eval(T);
+            LocalPos = HandBlend(T, Eval(T));
             ballT.localPosition = LocalPos;
             ballT.localRotation = EvalRot(T);
 

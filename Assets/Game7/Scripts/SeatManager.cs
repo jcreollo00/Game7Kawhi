@@ -11,6 +11,7 @@ namespace Game7
     /// Works with the XR Origin from Unity's VR / Mixed Reality templates; falls back to its own
     /// stick movement if the rig has no move provider.
     /// </summary>
+    [DefaultExecutionOrder(100)]
     public class SeatManager : MonoBehaviour
     {
         public Game7Seat[] seats;
@@ -37,6 +38,11 @@ namespace Game7
         float fadeAlpha;
         bool busy, fallbackMove, snapReady = true, started;
         ArenaBuilder arena;
+        PlayerFigure eyeOwner;
+        Transform eyeBone;
+        bool followYawSet;
+        float followYawOffset;
+        int followSeat = -1;
 
         public string CurrentName
         {
@@ -144,6 +150,65 @@ namespace Game7
             if (busy) return;
             if (fallbackMove) StickLocomotion();
             if (!XRSettings.isDeviceActive) DesktopLocomotion();
+        }
+
+        // ---------- first-person: ride along in Kawhi's eyes ----------
+        // Runs after the players are posed (see DefaultExecutionOrder), so the view never lags a frame behind.
+        void LateUpdate()
+        {
+            if (!started || rig == null || cam == null || Tabletop) { followYawSet = false; return; }
+            Game7Seat s = (seats != null && Current >= 0 && Current < seats.Length) ? seats[Current] : null;
+            if (s == null || (!s.followShooter && string.IsNullOrEmpty(s.followPlayer))) { followYawSet = false; return; }
+            if (Current != followSeat) { followSeat = Current; followYawSet = false; }
+            PlayerFigure k = FollowTarget(s);
+            if (k == null) return;
+            if (k != eyeOwner) { eyeOwner = k; eyeBone = FindHead(k.transform); }
+
+            Vector3 fwd = k.transform.forward; fwd.y = 0f;
+            if (fwd.sqrMagnitude < 1e-4f) return;
+            fwd.Normalize();
+
+            // In a headset, keep your own head turns: whatever way you were facing becomes Kawhi's forward.
+            if (!followYawSet)
+            {
+                Vector3 rf = rig.forward; rf.y = 0f;
+                Vector3 cf = cam.forward; cf.y = 0f;
+                followYawOffset = (rf.sqrMagnitude > 1e-4f && cf.sqrMagnitude > 1e-4f) ? Vector3.SignedAngle(rf, cf, Vector3.up) : 0f;
+                followYawSet = true;
+            }
+            rig.rotation = Quaternion.LookRotation(fwd) * Quaternion.Euler(0f, -followYawOffset, 0f);
+
+            // eyes: a little above and in front of the head bone, so you see out of his face, not the inside of it
+            Vector3 eye = eyeBone != null
+                ? eyeBone.position + Vector3.up * 0.08f + fwd * 0.14f
+                : k.transform.position + Vector3.up * (k.spec.height * 0.93f) + fwd * 0.14f;
+            rig.position += eye - cam.position;
+        }
+
+        static PlayerFigure FollowTarget(Game7Seat s)
+        {
+            Game7Cast c = Game7Cast.I;
+            if (c == null) return null;
+            if (!string.IsNullOrEmpty(s.followPlayer))
+            {
+                foreach (PlayerFigure f in c.figures)
+                    if (f != null && f.spec != null && f.spec.displayName == s.followPlayer) return f;
+                return null;
+            }
+            return c.shooter;
+        }
+
+        static Transform FindHead(Transform root)
+        {
+            Animator an = root.GetComponentInChildren<Animator>();
+            if (an != null && an.isHuman)
+            {
+                Transform h = an.GetBoneTransform(HumanBodyBones.Head);
+                if (h != null) return h;
+            }
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == "Head") return t;
+            return null;
         }
 
         // ---------- seats ----------

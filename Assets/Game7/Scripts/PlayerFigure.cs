@@ -119,6 +119,22 @@ namespace Game7
 
         static Vector3 Flat(Vector3 k) { return new Vector3(k.y, 0, k.z); }
 
+        float shotPhase;   // 0 gather, 1 set point, 2 release (see AthleteRig.ShotArm)
+
+        /// <summary>Where the ball sits while the shooter holds it: between both hands at the gather,
+        /// then on the shooting hand at the set point and release.</summary>
+        public bool TryBallInHands(out Vector3 world)
+        {
+            world = Vector3.zero;
+            if (rig == null || rig.handL == null || rig.handR == null) return false;
+            float sc = transform.lossyScale.x;   // arena scale (tiny in tabletop mode)
+            Vector3 up = transform.up, fw = transform.forward;
+            Vector3 twoHands = (rig.handL.position + rig.handR.position) * 0.5f + fw * (0.12f * sc);
+            Vector3 oneHand = rig.handR.position + up * (0.15f * sc) + fw * (0.03f * sc) - transform.right * (0.05f * sc);
+            world = Vector3.Lerp(twoHands, oneHand, Mathf.Clamp01(shotPhase));
+            return true;
+        }
+
         public float JumpAt(float t) { return JumpAt(spec, t); }
 
         public static float JumpAt(PlayerSpec spec, float t)
@@ -475,6 +491,20 @@ namespace Game7
                 hasFacing = true;
             }
 
+            // jump shot (shooter only): gather at the chest, set point, release at the top of the jump, fadeaway lean
+            float shootW = 0f, fadeW = 0f;
+            shotPhase = 0f;
+            if (spec.isShooter && ball != null)
+            {
+                float tg = ball.GatherTime, tr = d.tRelease;
+                shootW = Mathf.Clamp01((T - (tg - 0.2f)) / 0.2f) * (1f - Mathf.Clamp01((T - (tr + 0.55f)) / 0.4f));
+                shotPhase = T < tr - 0.18f
+                    ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(tg, tr - 0.18f, T))
+                    : 1f + Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(tr - 0.18f, tr + 0.06f, T));
+                fadeW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(tr - 0.35f, tr, T))
+                      * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(tr + 0.25f, tr + 0.6f, T)));
+            }
+
             if (rig != null)
             {
                 AthleteRig.Pose pose = new AthleteRig.Pose
@@ -496,6 +526,9 @@ namespace Game7
                     handsOnHead = onHead,
                     coverFace = face,
                     handsOnHips = onHips,
+                    shoot = shootW,
+                    shootPhase = shotPhase,
+                    fade = fadeW,
                 };
 
                 // motion-capture layer (humanoid models only): sample the clip, then blend it over the procedural pose

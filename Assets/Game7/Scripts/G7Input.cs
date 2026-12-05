@@ -66,7 +66,7 @@ namespace Game7
         {
             Keyboard kb = Keyboard.current;
             if (kb == null) return -1;
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < 9; i++)
                 if (kb[(Key)((int)Key.Digit1 + i)].wasPressedThisFrame) return i;
             return -1;
         }

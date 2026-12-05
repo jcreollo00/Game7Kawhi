@@ -10,6 +10,10 @@ namespace Game7
         public Vector3 lookAt = new Vector3(12.75f, 3.05f, 0f);
         [Tooltip("Adds an invisible floor here so you don't fall (needed for seats in mid-air).")]
         public bool platform = true;
+        [Tooltip("First-person seat: the view rides along inside Kawhi's head (his eyes) for the whole play.")]
+        public bool followShooter = false;
+        [Tooltip("First-person seat for any player: type their name exactly as in the Cast (e.g. Joel Embiid).")]
+        public string followPlayer = "";
 
         void Awake()
         {

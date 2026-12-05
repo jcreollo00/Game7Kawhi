@@ -30,8 +30,12 @@ namespace Game7
         [Tooltip("Seconds into the clip at the instant of the inbound pass (T = 0). Scrub the clip to find it.")]
         public float gameAudioAtInbound = 10f;
         [Range(0f, 1f)] public float gameAudioVolume = 1f;
+        [Tooltip("Seconds the clip jumps ahead when the replay resumes after the buzzer freeze.")]
+        public float gameAudioSkipAfterFreeze = 0.5f;
         [Tooltip("Turn off the generated crowd when the real audio already has the crowd in it.")]
         public bool muteGeneratedCrowd = false;
+        [Tooltip("Volume of the generated crowd noise (1 = original level).")]
+        [Range(0f, 1f)] public float generatedCrowdVolume = 0.35f;
         [Tooltip("Turn off generated dribble / rim / buzzer sounds if the real audio covers them.")]
         public bool muteGeneratedEffects = false;
 
@@ -114,7 +118,7 @@ namespace Game7
             if (gameSrc == null) return;
             if (gameSrc.clip != gameAudio) { gameSrc.Stop(); gameSrc.clip = gameAudio; }
             if (gameAudio == null) return;
-            float want = gameAudioAtInbound + d.T;
+            float want = gameAudioAtInbound + d.T + (d.T > d.BuzzerTime ? gameAudioSkipAfterFreeze : 0f);
             bool play = !d.Waiting && !d.Paused && want >= 0f && want < gameAudio.length - 0.05f;
             gameSrc.volume = gameAudioVolume * masterVolume;
             if (play)
@@ -156,7 +160,7 @@ namespace Game7
 
             // ---- crowd bed ----
             float L = d.CrowdLoudness();
-            float vol = (frozen ? 0.3f : L) * masterVolume * (muteGeneratedCrowd ? 0f : 1f);
+            float vol = (frozen ? 0.3f : L) * masterVolume * (muteGeneratedCrowd ? 0f : generatedCrowdVolume);
             float pitch = frozen ? 0.6f : (d.Waiting ? 1f : Mathf.Clamp(d.SpeedSetting, 0.5f, 1f));
             float cutoff = frozen ? 450f : Mathf.Lerp(1200f, 9000f, L) * (d.SpeedSetting < 0.99f ? 0.6f : 1f);
             crowdVol = Mathf.MoveTowards(crowdVol, vol, dt * 1.6f);

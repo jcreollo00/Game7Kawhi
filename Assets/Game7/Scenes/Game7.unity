@@ -200,6 +200,58 @@ Transform:
   - {fileID: 2041320064}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &248596410
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 248596411}
+  - component: {fileID: 248596412}
+  m_Layer: 0
+  m_Name: Seat - Kawhi's eyes
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &248596411
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 248596410}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 5.6, y: 0, z: -0.6}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 378109405}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &248596412
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 248596410}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe4802d3e585a40e9a607ed90237578d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Game7.Game7Seat
+  seatName: Kawhi's eyes
+  blurb: 'See the shot the way Kawhi did:
+
+    catch, drive to the corner, rise and fire.'
+  lookAt: {x: 12.75, y: 3.05, z: 0}
+  platform: 0
+  followShooter: 1
+  followPlayer: 
 --- !u!1 &378109404
 GameObject:
   m_ObjectHideFlags: 0
@@ -236,6 +288,8 @@ Transform:
   - {fileID: 1449639086}
   - {fileID: 1672940360}
   - {fileID: 1409276926}
+  - {fileID: 248596411}
+  - {fileID: 680996165}
   m_Father: {fileID: 186109508}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &386565302
@@ -312,6 +366,58 @@ MonoBehaviour:
   handHeight: 1
   showArcWhenSlow: 1
   arcColor: {r: 1, g: 0.85, b: 0.2, a: 1}
+--- !u!1 &680996164
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 680996165}
+  - component: {fileID: 680996166}
+  m_Layer: 0
+  m_Name: Seat - Embiid's eyes
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &680996165
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 680996164}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 9.6, y: 0, z: -1}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 378109405}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &680996166
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 680996164}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe4802d3e585a40e9a607ed90237578d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Game7.Game7Seat
+  seatName: Embiid's eyes
+  blurb: 'Contest the shot as Joel Embiid:
+
+    chase Kawhi to the corner and get a hand up.'
+  lookAt: {x: 12.75, y: 3.05, z: 0}
+  platform: 0
+  followShooter: 0
+  followPlayer: Joel Embiid
 --- !u!1 &681472364
 GameObject:
   m_ObjectHideFlags: 0
@@ -352,6 +458,8 @@ MonoBehaviour:
   - {fileID: 1449639087}
   - {fileID: 1672940361}
   - {fileID: 1409276927}
+  - {fileID: 248596412}
+  - {fileID: 680996166}
   startSeat: 0
   arenaRoot: {fileID: 186109508}
   fadeTime: 0.25
@@ -380,10 +488,12 @@ MonoBehaviour:
   heartbeat: {fileID: 0}
   whoosh: {fileID: 0}
   introNarration: {fileID: 0}
-  gameAudio: {fileID: 0}
-  gameAudioAtInbound: 10
+  gameAudio: {fileID: 8300000, guid: 400295d4f66e84e218cde6ccd24edec7, type: 3}
+  gameAudioAtInbound: 1.45
   gameAudioVolume: 1
+  gameAudioSkipAfterFreeze: 0.5
   muteGeneratedCrowd: 0
+  generatedCrowdVolume: 0.35
   muteGeneratedEffects: 0
   masterVolume: 1
   arenaRoot: {fileID: 186109508}
@@ -546,6 +656,8 @@ MonoBehaviour:
     shot goes up.'
   lookAt: {x: 11.5, y: 1.8, z: -5}
   platform: 1
+  followShooter: 0
+  followPlayer: 
 --- !u!1 &1220451516
 GameObject:
   m_ObjectHideFlags: 0
@@ -762,6 +874,8 @@ MonoBehaviour:
     toward you.'
   lookAt: {x: 11.3, y: 2.5, z: -5}
   platform: 1
+  followShooter: 0
+  followPlayer: 
 --- !u!1 &1385429673
 GameObject:
   m_ObjectHideFlags: 0
@@ -812,6 +926,8 @@ MonoBehaviour:
     crouched to watch the bounces.'
   lookAt: {x: 11.3, y: 1.6, z: -5.3}
   platform: 1
+  followShooter: 0
+  followPlayer: 
 --- !u!1 &1409276925
 GameObject:
   m_ObjectHideFlags: 0
@@ -862,6 +978,8 @@ MonoBehaviour:
     four bounces.'
   lookAt: {x: 12.75, y: 3.05, z: 0}
   platform: 1
+  followShooter: 0
+  followPlayer: 
 --- !u!1 &1449639085
 GameObject:
   m_ObjectHideFlags: 0
@@ -912,6 +1030,8 @@ MonoBehaviour:
     then explode.'
   lookAt: {x: 11.5, y: 1, z: -3}
   platform: 1
+  followShooter: 0
+  followPlayer: 
 --- !u!1 &1657563586
 GameObject:
   m_ObjectHideFlags: 0
@@ -962,6 +1082,8 @@ MonoBehaviour:
     whole play.'
   lookAt: {x: 12, y: 2.5, z: -3.5}
   platform: 1
+  followShooter: 0
+  followPlayer: 
 --- !u!1 &1672940359
 GameObject:
   m_ObjectHideFlags: 0
@@ -1010,6 +1132,8 @@ MonoBehaviour:
   blurb: The players run right past you.
   lookAt: {x: 12.75, y: 2.5, z: 0}
   platform: 1
+  followShooter: 0
+  followPlayer: 
 --- !u!1 &1811052432
 GameObject:
   m_ObjectHideFlags: 0
