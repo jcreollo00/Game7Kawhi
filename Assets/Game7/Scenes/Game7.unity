@@ -495,6 +495,10 @@ MonoBehaviour:
   muteGeneratedCrowd: 0
   generatedCrowdVolume: 0.35
   muteGeneratedEffects: 0
+  ambientCrowdVolume: 0.75
+  arenaChants: 1
+  chantVolume: 0.85
+  organVolume: 0.55
   masterVolume: 1
   arenaRoot: {fileID: 186109508}
 --- !u!114 &681472367
@@ -1032,6 +1036,72 @@ MonoBehaviour:
   platform: 1
   followShooter: 0
   followPlayer: 
+--- !u!1 &1585331982
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1585331985}
+  - component: {fileID: 1585331984}
+  - component: {fileID: 1585331983}
+  m_Layer: 0
+  m_Name: Fan Gear
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1585331983
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1585331982}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eb4cf1eed157746dfa6e172ce6d0d540, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Game7.QuestTuning
+  foveationLevel: 1
+--- !u!114 &1585331984
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1585331982}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 113f6e1dc77c8485eb11f12d70f62495, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Game7.FanGear
+  balloon: 1
+  popcorn: 1
+  balloonColor: {r: 0.82, g: 0.02, b: 0.07, a: 1}
+  stringLength: 0.55
+  popcornPieces: 70
+  balloonRest: {x: 0.32, y: -0.5, z: 0.3}
+  popcornRest: {x: -0.3, y: -0.6, z: 0.32}
+  volume: 0.9
+--- !u!4 &1585331985
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1585331982}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1657563586
 GameObject:
   m_ObjectHideFlags: 0
@@ -1696,3 +1766,4 @@ SceneRoots:
   - {fileID: 1811052434}
   - {fileID: 919116554}
   - {fileID: 186109508}
+  - {fileID: 1585331985}

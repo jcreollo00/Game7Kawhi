@@ -115,3 +115,7 @@ InitTestScene*.unity*
 
 # local junk
 /_to_delete/
+
+# Quest test builds (APKs are too big for GitHub)
+/Builds/
+*.apk

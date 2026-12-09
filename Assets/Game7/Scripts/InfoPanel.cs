@@ -139,6 +139,7 @@ namespace Game7
                 sb.Append("\nA  play / freeze time       B  speed 1x / 0.5x / 0.25x\n");
                 sb.Append("Y / X  next / previous seat   R-stick click  restart\n");
                 sb.Append("L-stick click  tabletop (mixed reality) view\n");
+                sb.Append("Grip  grab your balloon / popcorn   Trigger  pop it\n");
                 sb.Append("Menu  hide this help\n");
             }
             else sb.Append("\nMenu  show controls");
