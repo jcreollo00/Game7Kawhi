@@ -82,6 +82,7 @@ namespace Game7
                 MakeFade();
             }
             fallbackMove = !SceneHasMoveProvider();
+            SetPassthrough(false);   // the arena surrounds you; the camera feed only matters in tabletop mode
             yield return null;
             if (seats != null && seats.Length > 0) Place(Mathf.Clamp(startSeat, 0, seats.Length - 1));
             started = true;
@@ -117,6 +118,21 @@ namespace Game7
                     cam.SetParent(r, true);
                     rig = r;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Passthrough (the headset's real-world camera feed) costs GPU time every frame on Quest, so it only
+        /// runs in tabletop mode. Found by name so this script has no AR Foundation dependency.
+        /// </summary>
+        void SetPassthrough(bool on)
+        {
+            if (cam == null) return;
+            foreach (Behaviour b in cam.GetComponents<Behaviour>())
+            {
+                if (b == null) continue;
+                string n = b.GetType().Name;
+                if (n == "ARCameraManager" || n == "ARCameraBackground") b.enabled = on;
             }
         }
 
@@ -246,6 +262,7 @@ namespace Game7
             StartCoroutine(Transition(() =>
             {
                 Tabletop = on;
+                SetPassthrough(on);
                 if (on)
                 {
                     rig.position = new Vector3(rig.position.x, 0f, rig.position.z);

@@ -1067,6 +1067,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Game7.QuestTuning
   foveationLevel: 1
+  quest2Msaa: 2
 --- !u!114 &1585331984
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1332,6 +1333,11 @@ MonoBehaviour:
   seatedShare: 0.35
   fanPrefabs: []
   maxPrefabFans: 14
+  questCharacterFans: 450
+  quest2CharacterFans: 150
+  questMaxCharacterTriangles: 3100
+  cullBehindViewer: 1
+  previewHeadsetBudget: 0
   blockColorBoost: 1.2
 --- !u!1 &2068013179
 GameObject:

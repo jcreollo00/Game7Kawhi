@@ -59,6 +59,38 @@ namespace Game7
         public GameObject[] fanPrefabs;
         public int maxPrefabFans = 0;
 
+        [Header("Standalone headset budget (only applies on the Quest itself)")]
+        [Tooltip("Max animated fans on Quest 3 / 3S / Pro. The remaining seats get the cheap block fans.")]
+        public int questCharacterFans = 450;
+        [Tooltip("Max animated fans on Quest 2 (roughly half the GPU of a Quest 3).")]
+        public int quest2CharacterFans = 150;
+        [Tooltip("On the headset, only use characters whose mesh is at most this many triangles.")]
+        public int questMaxCharacterTriangles = 3100;
+        [Tooltip("On the headset, skip drawing fans that are behind / beside you.")]
+        public bool cullBehindViewer = true;
+        [Tooltip("Editor only: use the Quest 3 headset budget in Play mode, to preview what the headset draws.")]
+        public bool previewHeadsetBudget = false;
+
+        bool onHeadset, cullNow;
+        Camera viewCam, drawCam;
+        Vector3 camPos, camFwd;
+        const float CullCos = 0.17f;   // ~80 degrees off the view direction (Quest FOV is ~55 deg to the edge)
+        const float NearAlways = 4f;   // fans this close always draw
+
+        /// <summary>Quest 2 runs an Adreno 650; Quest 3 / 3S an Adreno 740.</summary>
+        public static bool IsQuest2
+        {
+            get { string g = SystemInfo.graphicsDeviceName; return g != null && g.Contains("650"); }
+        }
+
+        bool Visible(float x, float y, float z)
+        {
+            float dx = x - camPos.x, dy = y + 1f - camPos.y, dz = z - camPos.z;
+            float d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < NearAlways * NearAlways) return true;
+            return dx * camFwd.x + dy * camFwd.y + dz * camFwd.z > CullCos * Mathf.Sqrt(d2);
+        }
+
         class CharGroup
         {
             public Mesh[] frames;
@@ -113,6 +145,14 @@ namespace Game7
         void Start()
         {
             rng = new System.Random(seed);
+            onHeadset = Application.isMobilePlatform || (Application.isEditor && previewHeadsetBudget);
+            if (onHeadset)
+            {
+                int cap = IsQuest2 ? quest2CharacterFans : questCharacterFans;
+                maxCharacterFans = Mathf.Min(maxCharacterFans, cap);
+                detailedFans = Mathf.Min(detailedFans, maxCharacterFans);
+                Debug.Log("Game7: headset crowd budget " + maxCharacterFans + " animated fans (" + SystemInfo.graphicsDeviceName + ").");
+            }
             person = fanMesh != null ? fanMesh : MakePerson();
 
             if (raptorsColors && fanMesh == null)
@@ -243,12 +283,24 @@ namespace Game7
                         else worst = int.MaxValue;
                     if (worst <= maxFarTriangles) farOk.Add(vi);
                 }
+                // on the headset everyone uses the lighter characters
+                List<int> cheapOk = new List<int>();
+                if (onHeadset)
+                    for (int vi = 0; vi < characters.variants.Count; vi++)
+                    {
+                        int worst = 0;
+                        foreach (CrowdLibrary.Anim an in characters.variants[vi].anims)
+                            if (an.frames != null && an.frames.Length > 0 && an.frames[0] != null)
+                                worst = Mathf.Max(worst, TriCount(an.frames[0]));
+                        if (worst > 0 && worst <= questMaxCharacterTriangles) cheapOk.Add(vi);
+                    }
                 for (; next < order.Count && CharacterCount < maxCharacterFans; next++)
                 {
                     Seat s = seats[order[next]];
                     if (s.upper) continue;                     // nosebleeds keep the block fans
                     bool detailed = CharacterCount < detailedFans;
-                    int vi = (!detailed && farOk.Count > 0) ? farOk[rng.Next(farOk.Count)] : rng.Next(characters.variants.Count);
+                    int vi = cheapOk.Count > 0 ? cheapOk[rng.Next(cheapOk.Count)]
+                           : (!detailed && farOk.Count > 0) ? farOk[rng.Next(farOk.Count)] : rng.Next(characters.variants.Count);
                     CrowdLibrary.Variant v = characters.variants[vi];
                     if (v.anims.Count == 0 || v.materials == null || v.materials.Length == 0) continue;
                     bool wantSeated = s.heightScale < 0.9f || rng.NextDouble() < seatedShare;
@@ -325,7 +377,9 @@ namespace Game7
                         float s = Mathf.Sin(at * 7.5f + g.ph[i] * 6.28f);
                         if (s > 0f) m.m13 += s * jump * g.am[i];
                     }
-                    g.buf[f][g.cnt[f]++] = identity ? m : root * m;
+                    Matrix4x4 w = identity ? m : root * m;
+                    if (cullNow && !Visible(w.m03, w.m13, w.m23)) continue;
+                    g.buf[f][g.cnt[f]++] = w;
                 }
                 for (int f = 0; f < frames; f++)
                 {
@@ -340,7 +394,7 @@ namespace Game7
                         if (start > 0) { System.Array.Copy(g.buf[f], start, chunkTmp, 0, len); arr = chunkTmp; }
                         for (int sm = 0; sm < subs; sm++)
                             if (g.mats[sm] != null)
-                                Graphics.DrawMeshInstanced(mesh, sm, g.mats[sm], arr, len, null, ShadowCastingMode.Off, false, layer);
+                                Graphics.DrawMeshInstanced(mesh, sm, g.mats[sm], arr, len, null, ShadowCastingMode.Off, false, layer, drawCam);
                     }
                 }
             }
@@ -493,6 +547,22 @@ namespace Game7
             int layer = gameObject.layer;
             int subs = person.subMeshCount;
 
+            // On the headset: only draw what's in front of you, and only for the headset camera.
+            cullNow = false;
+            drawCam = null;
+            if (onHeadset && cullBehindViewer)
+            {
+                if (viewCam == null || !viewCam.isActiveAndEnabled) viewCam = Camera.main;
+                if (viewCam != null)
+                {
+                    Transform ct = viewCam.transform;
+                    camPos = ct.position;
+                    camFwd = ct.forward;
+                    cullNow = true;
+                    drawCam = viewCam;
+                }
+            }
+
             DrawCharacters(d, at, energy, root, identity, CharacterLayer);
 
             foreach (Group g in groups)
@@ -501,17 +571,22 @@ namespace Game7
                 {
                     Matrix4x4[] bs = g.baseChunks[c], dr = g.drawChunks[c];
                     float[] ph = g.phaseChunks[c], am = g.ampChunks[c];
+                    int n = 0;
                     for (int i = 0; i < bs.Length; i++)
                     {
+                        Matrix4x4 m = bs[i];
+                        if (cullNow && !Visible(m.m03, m.m13, m.m23) && identity) continue;
                         float s = Mathf.Sin(at * (6.5f + am[i] * 2f) + ph[i]);
                         float dy = (s > 0f ? s * jumpAmp * am[i] : 0f) + Mathf.Sin(at * 2.1f + ph[i]) * sway;
-                        Matrix4x4 m = bs[i];
                         m.m13 += dy;
-                        dr[i] = identity ? m : root * m;
+                        Matrix4x4 w = identity ? m : root * m;
+                        if (cullNow && !identity && !Visible(w.m03, w.m13, w.m23)) continue;
+                        dr[n++] = w;
                     }
+                    if (n == 0) continue;
                     for (int sm = 0; sm < subs && sm < g.mats.Length; sm++)
                         if (g.mats[sm] != null)
-                            Graphics.DrawMeshInstanced(person, sm, g.mats[sm], dr, dr.Length, null, ShadowCastingMode.Off, false, layer);
+                            Graphics.DrawMeshInstanced(person, sm, g.mats[sm], dr, n, null, ShadowCastingMode.Off, false, layer, drawCam);
                 }
             }
         }
